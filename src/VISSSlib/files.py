@@ -154,6 +154,40 @@ def findLastFile(config, prod, camera, beforeCase=None):
     return foundLastFile, lastCase, lastFile, lastFileTime, lastFileCase
 
 
+def _cachedMethod(func):
+    """
+    Cache the results of a method on its object (like functools.cache).
+
+    Unlike functools.cache on a method, the cache belongs to the object: it
+    is freed with the object (no growth in long-running processes such as the
+    UI) and can be emptied with ``clearCache()`` to see files that were
+    added or removed meanwhile.
+    """
+
+    @functools.wraps(func)
+    def wrapper(self, *args, **kwargs):
+        cache = self.__dict__.setdefault("_methodCache", {})
+        key = (func.__name__, args, tuple(sorted(kwargs.items())))
+        try:
+            return cache[key]
+        except KeyError:
+            res = cache[key] = func(self, *args, **kwargs)
+            return res
+        except TypeError:  # unhashable arguments
+            return func(self, *args, **kwargs)
+
+    return wrapper
+
+
+def _clearCache(obj):
+    """Drop cached method results and cached properties of an object."""
+    obj.__dict__.pop("_methodCache", None)
+    for klass in type(obj).__mro__:
+        for name, attr in vars(klass).items():
+            if isinstance(attr, functools.cached_property):
+                obj.__dict__.pop(name, None)
+
+
 class FindFiles(object):
     """
     Class to manage and locate files based on case and camera specifications.
@@ -206,6 +240,10 @@ class FindFiles(object):
     quicklookPath : dict
         Dictionary mapping processing level to quicklook image path.
     """
+
+    def clearCache(self):
+        """Forget cached file lists, e.g. after files were added or removed."""
+        _clearCache(self)
 
     def __init__(self, case, camera, config, version=__version__):
         """
@@ -537,7 +575,7 @@ class FindFiles(object):
             self.config,
         )
 
-    @functools.cache
+    @_cachedMethod
     def getEvents(self, skipExisting=True):
         """
         Retrieve the event dataset for this case and camera.
@@ -568,7 +606,7 @@ class FindFiles(object):
 
         return eventFile, eventDat
 
-    @functools.cache
+    @_cachedMethod
     def listFiles(self, level):
         """
         List all files of a specific processing level for this case and camera.
@@ -594,7 +632,7 @@ class FindFiles(object):
             )
         return globList(self.fnamesPattern[level])
 
-    @functools.cache
+    @_cachedMethod
     def listFilesExt(self, level, ignoreBrokenFiles=False):
         """
         List all files of a specific processing level for this case and camera,
@@ -617,7 +655,7 @@ class FindFiles(object):
             res = [x for x in res if not x.endswith(".broken.txt")]
         return res
 
-    @functools.cache
+    @_cachedMethod
     def listBroken(self, level):
         """
         List all broken files of a specific processing level for this case and camera.
@@ -638,7 +676,7 @@ class FindFiles(object):
             replace=".broken.txt",
         )
 
-    @functools.cache
+    @_cachedMethod
     def listNoData(self, level):
         """
         List all nodata files of a specific processing level for this case and camera.
@@ -676,7 +714,7 @@ class FindFiles(object):
         with open2(f"{self.fnamesDaily[level]}.{status}", self.config, "w") as f:
             f.write(message)
 
-    @functools.cache
+    @_cachedMethod
     def listFilesWithNeighbors(self, level):
         """
         List all files of a specific processing level for this case and camera,
@@ -1176,6 +1214,10 @@ class Filenames(object):
         Dictionary mapping processing level to quicklook image path.
     """
 
+    def clearCache(self):
+        """Forget cached file lists, e.g. after files were added or removed."""
+        _clearCache(self)
+
     def __init__(self, fname, config, version=__version__):
         """
         Initialize Filenames object with file path and configuration details.
@@ -1651,7 +1693,7 @@ class Filenames(object):
             #     print(f"{fname} not found - most likely no data recorded")
         return fname0AllMov
 
-    @functools.cache
+    @_cachedMethod
     def nextFile(self, level="level0", debug=False):
         """
         Find the next file in sequence for the specified processing level.
@@ -1675,7 +1717,7 @@ class Filenames(object):
         """
         return self.findNeighborFile(+1, level=level, debug=debug)
 
-    @functools.cache
+    @_cachedMethod
     def prevFile(self, level="level0", debug=False):
         """
         Find the previous file in sequence for the specified processing level.
@@ -1793,7 +1835,7 @@ class Filenames(object):
             neighborFile = allFiles[neighborFileI]
         return neighborFile
 
-    @functools.cache
+    @_cachedMethod
     def _getOffsets(self, level, maxOffset, direction):
         """
         Helper method to compute temporal offsets for neighbor file search.
@@ -1860,7 +1902,7 @@ class Filenames(object):
 
         return allOffsets
 
-    @functools.cache
+    @_cachedMethod
     def nextFile2(self, level="level0", maxOffset=np.timedelta64(2, "h")):
         """
         Alternative implementation to find next file using timestamp-based search.
@@ -1900,7 +1942,7 @@ class Filenames(object):
                 level
             )[0]
 
-    @functools.cache
+    @_cachedMethod
     def prevFile2(self, level="level0", maxOffset=np.timedelta64(2, "h")):
         """
         Alternative implementation to find previous file using timestamp-based search.
@@ -1940,7 +1982,7 @@ class Filenames(object):
                 level
             )[0]
 
-    @functools.cache
+    @_cachedMethod
     def getEvents(self, skipExisting=True):
         """
         Get event dataset for this case and camera.

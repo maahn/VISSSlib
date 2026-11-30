@@ -30,3 +30,20 @@ class TestFindFilesDayArithmetic:
         fn = VISSSlib.files.FindFiles(case, "leader", config)
         assert fn.yesterday == expectedYesterday
         assert fn.tomorrow == expectedTomorrow
+
+
+def test_clearCache(tmp_path):
+    import os
+
+    import VISSSlib
+    from helpers import makeSyntheticConfig
+
+    config = makeSyntheticConfig(tmp_path)
+    ff = VISSSlib.files.FindFiles("20260110", "leader", config)
+    assert ff.listFiles("level1detect") == []
+    path = ff.fnamesPattern["level1detect"].replace("*", "x")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "w").close()
+    assert ff.listFiles("level1detect") == []  # cached
+    ff.clearCache()
+    assert ff.listFiles("level1detect") == [path]

@@ -79,7 +79,8 @@ def test_passDryRun(ui, tmp_path):
     assert res["metaRotationPending"] == 1
     assert res["metaRotation"] == "would run (dry run)"
     assert reprocess.queueDepth(queue) == 0
-    assert not os.path.exists(metaRot)  # dry run: metaRotation not run
+    ff.clearCache()
+    assert ff.listFiles("metaRotation") == []  # dry run: metaRotation not run
     assert json.load(open(tmp_path / "r.json"))["dryRun"] is True
 
 

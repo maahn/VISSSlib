@@ -29,7 +29,7 @@ setuptools.setup(
         "scipy",
         "xarray",
         "dask[complete]",
-        "pandas",
+        "pandas<3",  # pandas 3 (default "str" dtype, copy-on-write) not yet tested
         "pyyaml",
         "matplotlib",
         "bottleneck",

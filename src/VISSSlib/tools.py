@@ -3970,6 +3970,11 @@ For information about the commands, run
     p.add_argument("--nice", type=int, default=None, help="SLURM nice value")
     p.add_argument("--time", default=None, help="SLURM time limit")
 
+    p = subparsers.add_parser(
+        "quicklooks.redraw", help="Draw all quicklooks of a day or range"
+    )
+    _add_std_args(p)
+
     # Web UI
     p = subparsers.add_parser("ui", help="Start the web UI (needs VISSSlib[ui])")
     p.add_argument("--ui-settings", default=None, help="UI settings YAML file")
@@ -4003,9 +4008,7 @@ For information about the commands, run
     )
     _add_std_args(p, has_case=False)
     p.add_argument("leader_time", help="Start of the leader file, YYYYMMDD-HHMMSS")
-    p.add_argument(
-        "follower_time", help="Start of the follower file, YYYYMMDD-HHMMSS"
-    )
+    p.add_argument("follower_time", help="Start of the follower file, YYYYMMDD-HHMMSS")
     p.add_argument("--out-dir", default=None, help="Output directory")
     p.add_argument(
         "--min-samples4rot",

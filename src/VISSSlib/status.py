@@ -85,6 +85,34 @@ def statusLevels(config):
     return levels
 
 
+def descendants(level, config):
+    """
+    A level and all levels that depend on it, in processing order.
+
+    Parameters
+    ----------
+    level : str
+        Level name.
+    config : dict
+        VISSS settings.
+
+    Returns
+    -------
+    list of str
+    """
+    out = [level]
+    for other in statusLevels(config):
+        if other in out:
+            continue
+        for camera in camerasForLevel(other, config):
+            parents = tools.LEVEL_REGISTRY[other]["parents"](camera, config)
+            if any(p.split("_", 1)[1] in out for p in parents):
+                out.append(other)
+                break
+    order = statusLevels(config)
+    return sorted(out, key=lambda l: order.index(l) if l in order else -1)
+
+
 def readKnownIssues(config):
     """
     Read the accepted-unfixable problems of a deployment.

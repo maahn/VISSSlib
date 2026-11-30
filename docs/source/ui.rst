@@ -40,6 +40,10 @@ All keys are optional (defaults in :mod:`VISSSlib.ui.settings`)::
       - /projekt1/ag_maahn/VISSS_config/*.yaml
     exclude: ["*_sphereCalibration_*", "*_vTEST*", "*.knownIssues.yaml"]
     statusDays: 30              # days of "refresh status"
+    queues:                     # task queues; shared file system for SLURM
+      reprocess: /projekt6/ag_maahn/visss_queue_reprocess
+    workers: 2                  # workers per reprocess job
+    localJobs: null             # processes per local worker
     localNice: 10
     slurm:
       partition: pq2
@@ -75,6 +79,20 @@ Camera alignment
     moves, the plot and the ``rotate`` snippet. "Re-check after moving"
     starts the next round; earlier checks stay listed. See
     :doc:`commissioning`.
+Reprocess
+    Days, levels (processed one after the other) and whether existing files
+    are redone. The job runs ``python -m VISSSlib reprocess`` on the UI
+    computer: it queues the commands, keeps ``workers`` workers running
+    (local processes or SLURM jobs named ``visss-worker-<queue>``), waits
+    until the queue is drained, goes to the next level and finally sweeps
+    once more over all levels. metaRotation is run by the job itself, day
+    after day. One reprocess job per queue at a time. The day view links
+    every level to this form with the level and all its children selected,
+    and has a button to redraw the quicklooks of the day.
+Queues
+    Tasks, leased tasks, commands in progress and workers per queue; start
+    workers; remove leftover entries (leased, output already there, no worker
+    on it), which otherwise block the drain until their lease ends.
 Jobs
     Jobs with state and log; running jobs can be stopped (on SLURM this
     runs ``scancel`` after a confirmation).
@@ -94,10 +112,20 @@ next to the settings file and shown as *accepted*::
       camera: leader                       # optional
       reason: camera blocked by snow
 
+Reprocessing without the UI::
+
+    python -m VISSSlib reprocess settings.yaml 20260101-20260131 \
+        --levels level1match,level1track,level2match,level2track \
+        --queue /path/to/queue --executor slurm --partition pq2 --nice 10000
+    python -m VISSSlib quicklooks.redraw settings.yaml 20260110
+
 API
 ---
 
 .. automodule:: VISSSlib.status
+   :members:
+
+.. automodule:: VISSSlib.reprocess
    :members:
 
 .. automodule:: VISSSlib.ui.executor

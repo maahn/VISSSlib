@@ -50,7 +50,7 @@ def test_reprocessForced(deployment, tmp_path):
     )
     for p in workers.procs:
         p.terminate()
-    assert res == {"level1track": 1, "passes": 0}
+    assert res == {"level1track": 1, "passes": 0, "broken": {"level1track": 0}}
     assert os.path.getmtime(ff.listFiles("level1track")[0]) > before
     assert ff.listBroken("level1track") == []
     assert reprocess.queueDepth(queue) == 0

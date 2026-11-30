@@ -166,6 +166,19 @@ def main():
             pollSeconds=args.poll_seconds,
         )
         print(res)
+        if any(res.get("broken", {}).values()):
+            sys.exit(1)
+
+    elif cmd == "quicklooks.redraw":
+        from . import reprocess
+
+        res = reprocess.redrawQuicklooks(
+            args.settings, args.case, skipExisting=args.skip_existing
+        )
+        for k, v in res.items():
+            print(f"{k}: {v}")
+        if any(v != "ok" for v in res.values()):
+            sys.exit(1)
 
     # Web UI
     elif cmd == "ui":

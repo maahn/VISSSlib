@@ -61,3 +61,11 @@ def test_scan(deployment):
     assert set(back.state) == set(df[df.day == "20260110"].state)
     assert store.deployments().deployment.tolist() == ["test_0.6"]
     assert "level1detect" in status.summary(df).index.get_level_values(0)
+
+
+def test_descendants(deployment):
+    config = VISSSlib.tools.readSettings(str(deployment / "test_0.6.yaml"))
+    d = status.descendants("level1match", config)
+    assert d[0] == "level1match" and "level2track" in d and "allDone" in d
+    assert "level1detect" not in d and "level2detect" not in d
+    assert "level2detect" in status.descendants("level1detect", config)

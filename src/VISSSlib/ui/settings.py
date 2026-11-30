@@ -25,6 +25,13 @@ DEFAULTS = {
     "statusDays": 30,
     # nice value for local jobs
     "localNice": 10,
+    # task queues; must be on a file system the workers see (SLURM: shared).
+    # default: <stateDir>/queues/<name>
+    "queues": {"reprocess": None},
+    # workers kept running while a reprocess job drains its queue
+    "workers": 2,
+    # processes per local worker (default: half the CPUs)
+    "localJobs": None,
     "slurm": {
         "partition": None,
         "cpusPerTask": 1,
@@ -61,8 +68,10 @@ def load(path=None, **overrides):
         if unknown:
             raise ValueError(f"unknown UI settings: {sorted(unknown)}")
         slurm = user.pop("slurm", None) or {}
+        queues = user.pop("queues", None) or {}
         s.update(user)
         s["slurm"].update(slurm)
+        s["queues"].update(queues)
         s["_file"] = os.path.abspath(path)
     for k, v in overrides.items():
         if v is not None:
@@ -75,6 +84,13 @@ def load(path=None, **overrides):
     if not os.path.isabs(stateDir) and "_file" in s:
         stateDir = os.path.join(os.path.dirname(s["_file"]), stateDir)
     s["stateDir"] = os.path.abspath(stateDir)
+    for name, q in s["queues"].items():
+        if q is None:
+            q = os.path.join(s["stateDir"], "queues", name)
+        q = os.path.expanduser(q)
+        if not os.path.isabs(q) and "_file" in s:
+            q = os.path.join(os.path.dirname(s["_file"]), q)
+        s["queues"][name] = os.path.abspath(q)
     if s["python"] is None:
         s["python"] = sys.executable
     return s

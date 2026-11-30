@@ -76,6 +76,33 @@ def processingCount(queue):
     return len(glob.glob(os.path.join(processingDir(queue), "*.processing.txt")))
 
 
+def localWorkerPids(queue):
+    """
+    PIDs of local ``python -m VISSSlib worker <queue>`` processes.
+
+    Forked worker processes share the command line of their parent; only the
+    top process of each worker is counted.
+    """
+    queue = os.path.abspath(queue)
+    found = {}
+    for d in glob.glob("/proc/[0-9]*"):
+        try:
+            with open(f"{d}/cmdline", "rb") as f:
+                argv = f.read().decode(errors="replace").split("\0")
+            with open(f"{d}/stat") as f:
+                ppid = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        try:
+            i = argv.index("worker")
+        except ValueError:
+            continue
+        if argv[i - 2 : i] == ["-m", "VISSSlib"] and len(argv) > i + 1:
+            if os.path.abspath(argv[i + 1]) == queue:
+                found[int(os.path.basename(d))] = ppid
+    return sorted(pid for pid, ppid in found.items() if ppid not in found)
+
+
 def workerJobName(queue):
     """Name of the worker jobs of a queue."""
     return f"visss-worker-{os.path.basename(os.path.normpath(queue))}"
@@ -429,5 +456,170 @@ def reprocess(
             f"still new work after {maxPasses} sweep passes; a concurrent "
             "process keeps adding work, or something upstream needs a look"
         )
+    result["broken"] = countBroken(settings, case, levels, queue, camera)
+    for level, n in result["broken"].items():
+        if n:
+            log.error(f"{level}: {n} broken file(s) in {case}")
     log.info("all levels complete")
     return result
+
+
+def countBroken(settings, case, levels, queue, camera=None):
+    """Number of .broken.txt sentinels per level in a case range."""
+    config = tools.readSettings(settings)
+    out = {}
+    for level in levels:
+        cameras = [camera] if camera else camerasForLevel(level, config)
+        n = 0
+        for cam in cameras:
+            p = products.DataProductRange(level, case, settings, queue, camera=cam)
+            n += len(p.listBroken())
+        out[level] = n
+    return out
+
+
+def redrawQuicklooks(settings, case, skipExisting=False):
+    """
+    Draw all quicklooks of a day or range again.
+
+    Each quicklook is tried on its own; a failure is logged and does not stop
+    the others.
+
+    Parameters
+    ----------
+    settings : str
+        Deployment settings file.
+    case : str
+        Days, see :func:`tools.getCaseRange`.
+    skipExisting : bool, optional
+        Keep existing quicklooks (default False: redraw).
+
+    Returns
+    -------
+    dict
+        Quicklook name -> "ok" or the error message.
+    """
+    from . import quicklooks as ql
+
+    config = tools.readSettings(settings)
+    perCamera = [
+        ("level0Quicklook", ql.level0Quicklook),
+        ("metaFramesQuicklook", ql.metaFramesQuicklook),
+        ("createLevel1detectQuicklook", ql.createLevel1detectQuicklook),
+    ]
+    combined = []
+    if config.level1match.processL1match:
+        combined += [
+            ("metaRotationQuicklook", ql.metaRotationQuicklook),
+            ("createLevel1matchQuicklook", ql.createLevel1matchQuicklook),
+            (
+                "createLevel1matchParticlesQuicklook",
+                ql.createLevel1matchParticlesQuicklook,
+            ),
+            ("createLevel2matchQuicklook", ql.createLevel2matchQuicklook),
+            ("createLevel2trackQuicklook", ql.createLevel2trackQuicklook),
+        ]
+    if config.level2.processL2detect:
+        perCamera.append(
+            ("createLevel2detectQuicklook", ql.createLevel2detectQuicklook)
+        )
+    if config.level3.combinedRiming.processRetrieval:
+        combined.append(("createLevel3RimingQuicklook", ql.createLevel3RimingQuicklook))
+
+    result = {}
+
+    def attempt(label, func, *args):
+        try:
+            func(*args, skipExisting=skipExisting)
+            result[label] = "ok"
+        except Exception as e:  # noqa: BLE001 - keep going with the others
+            log.error(f"{label} failed: {e}")
+            result[label] = f"{type(e).__name__}: {e}"
+
+    for name, func in perCamera:
+        for camera in ["leader", "follower"]:
+            attempt(f"{name} {camera}", func, case, camera, config)
+    for name, func in combined:
+        attempt(name, func, case, config)
+    return result
+
+
+def queueTasks(queue, leasedOnly=False):
+    """
+    Tasks in a queue.
+
+    Parameters
+    ----------
+    queue : str
+        Task queue directory.
+    leasedOnly : bool, optional
+        Only tasks with a lease in the future (being processed).
+
+    Returns
+    -------
+    list of dict
+        ``file``, ``leasedUntil`` (POSIX time, 0 if not leased), ``command``
+        and ``output`` (None if the task is not a VISSSlib command).
+    """
+    import json
+
+    now = time.time()
+    out = []
+    for f in sorted(glob.glob(os.path.join(queue, "queue", "*"))):
+        try:
+            ts = int(os.path.basename(f).split("--")[0])
+        except ValueError:
+            continue
+        if leasedOnly and ts <= now:
+            continue
+        command = output = None
+        try:
+            with open(f) as fh:
+                payload = json.load(fh)["payload"]
+            command, output = payload[1][0]
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            pass
+        out.append(dict(file=f, leasedUntil=ts, command=command, output=output))
+    return out
+
+
+def stuckTasks(queue):
+    """
+    Leased tasks whose work is already finished.
+
+    When a worker dies after writing its output, the task stays leased until
+    the lease expires (6 h) and blocks the drain. Such a task has a lease in
+    the future, its output (or a .nodata/.broken.txt sentinel) exists, and no
+    worker processes it.
+
+    Returns
+    -------
+    list of dict
+        See :func:`queueTasks`.
+    """
+    processing = {
+        os.path.basename(f)[: -len(".processing.txt")]
+        for f in glob.glob(os.path.join(processingDir(queue), "*.processing.txt"))
+    }
+    stuck = []
+    for t in queueTasks(queue, leasedOnly=True):
+        o = t["output"]
+        if not o or os.path.basename(o) in processing:
+            continue
+        if any(os.path.exists(o + s) for s in ["", ".nodata", ".broken.txt"]):
+            stuck.append(t)
+    return stuck
+
+
+def deleteTasks(queue, taskFiles):
+    """Remove task files from a queue (only files inside ``queue/queue``)."""
+    base = os.path.realpath(os.path.join(queue, "queue"))
+    n = 0
+    for f in taskFiles:
+        real = os.path.realpath(f)
+        if os.path.dirname(real) != base:
+            raise ValueError(f"{f} is not in {base}")
+        if os.path.exists(real):
+            os.remove(real)
+            n += 1
+    return n

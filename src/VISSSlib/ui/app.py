@@ -132,7 +132,9 @@ def recentRange(config, nDays):
 
 def page(request, title, body):
     ui = request.app[UI]
-    nav = '<a href="/">Overview</a> <a href="/jobs">Jobs</a>'
+    nav = (
+        '<a href="/">Overview</a> <a href="/jobs">Jobs</a> <a href="/queues">Queues</a>'
+    )
     if ui["auth"]:
         nav += ' <a href="/logout">Log out</a>'
     text = (
@@ -323,7 +325,9 @@ async def calendarView(request):
     body = (
         f"<h1>{esc(name)}</h1>"
         f"<p><a href='/d/{quote(name)}/config'>Settings</a> · "
-        f"<a href='/d/{quote(name)}/align'>Camera alignment</a></p>"
+        f"<a href='/d/{quote(name)}/align'>Camera alignment</a> · "
+        f"<a href='/d/{quote(name)}/reprocess?start={first:%Y%m%d}&end={last:%Y%m%d}'>"
+        f"Reprocess</a></p>"
         f"<p>{nav} "
         f"<form class='inline' method='post' action='/d/{quote(name)}/refresh'>"
         f"<input type='hidden' name='case' value='{case}'>"
@@ -375,6 +379,9 @@ async def dayView(request):
     rows, fileLists, quicklooks = await asyncio.get_running_loop().run_in_executor(
         None, _dayData, config, day, request.app[STORE], name
     )
+    from . import process
+
+    rpLinks, qlButton = process.dayButtons(name, day, config)
     trs = []
     for r in rows:
         fl = fileLists.get((r["level"], r["camera"]), [])
@@ -390,7 +397,9 @@ async def dayView(request):
             f"<td>{badge(r['state'])}</td><td>{r['nReal']}</td>"
             f"<td>{r['nNoData']}</td><td>{r['nBroken']}</td>"
             f"<td>{r['nMissing']}</td><td>{fmtTime(r['newest'])}</td>"
-            f"<td>{esc(r['reason'])}{details}</td></tr>"
+            f"<td>{esc(r['reason'])}{details}</td>"
+            f"<td><a href='{esc(rpLinks[r['level']])}' title='reprocess this "
+            f"level and its children'>reprocess</a></td></tr>"
         )
     qls = []
     for level, camera, path in quicklooks:
@@ -411,8 +420,8 @@ async def dayView(request):
         f"<p><a href='{prev}'>&larr; {prev}</a> <a href='{nxt}'>{nxt} &rarr;</a></p>"
         f"<div class='scroll'><table><tr><th>level</th><th>camera</th>"
         f"<th>state</th><th>files</th><th>nodata</th><th>broken</th>"
-        f"<th>missing</th><th>newest</th><th>details</th></tr>{''.join(trs)}"
-        f"</table></div><h2>Quicklooks</h2>"
+        f"<th>missing</th><th>newest</th><th>details</th><th></th></tr>"
+        f"{''.join(trs)}</table></div><h2>Quicklooks {qlButton}</h2>"
         + ("".join(qls) or "<p class='muted'>none</p>")
     )
     return page(request, f"{name} {day}", body)
@@ -629,9 +638,10 @@ def createApp(uiSettings, extraConfigs=None):
             web.get("/logout", logout),
         ]
     )
-    from . import align
+    from . import align, process
 
     app.add_routes(align.routes())
+    app.add_routes(process.routes())
     return app
 
 

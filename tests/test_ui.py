@@ -220,3 +220,127 @@ def test_align(tmp_path, deployment):
         assert job["link"] in await r.text()
 
     run(ui, check)
+
+
+def test_reprocessFromUI(tmp_path, deployment):
+    import os
+
+    import VISSSlib
+    from helpers import orderMtimes
+
+    config = VISSSlib.tools.readSettings(str(deployment))
+    orderMtimes(config, "20260110")
+    ff = VISSSlib.files.FindFiles("20260110", "leader", config)
+    before = os.path.getmtime(ff.listFiles("level1track")[0])
+    ui = _ui(tmp_path, deployment, workers=1, localJobs=1)
+
+    async def check(client, app):
+        r = await client.get("/d/test_0.6/day/20260110")
+        text = await r.text()
+        assert "Redraw quicklooks" in text
+        assert "levels=level1match%2Clevel1track%2Clevel2match" in text
+        r = await client.get("/d/test_0.6/reprocess?start=20260110&levels=level2track")
+        text = await r.text()
+        assert "value='level2track' checked" in text
+        assert "value='level1track'>" in text
+        assert "metaRotation (local, serial)" in text
+        r = await client.post(
+            "/d/test_0.6/reprocess", data={"start": "2026011", "levels": "x"}
+        )
+        assert r.status == 400
+        r = await client.post(
+            "/d/test_0.6/reprocess",
+            data={"start": "20260110", "levels": "level1track", "force": "on"},
+            allow_redirects=False,
+        )
+        assert r.status == 303
+        jobId = r.headers["Location"].split("/")[-1]
+        job = app[uiApp.JOBS].get(jobId)
+        assert job["executor"] == "local"
+        assert "--force" in job["argv"] and "--executor" in job["argv"]
+        for _ in range(300):
+            job = app[uiApp.JOBS].get(jobId)
+            if job["state"] in jobs.FINAL:
+                break
+            await asyncio.sleep(1)
+        assert job["state"] == "done", app[uiApp.JOBS].tail(jobId)
+        assert os.path.getmtime(ff.listFiles("level1track")[0]) > before
+        r = await client.get("/queues")
+        assert r.status == 200 and "reprocess" in await r.text()
+
+    run(ui, check)
+
+
+def test_queueLeftovers(tmp_path):
+    import json
+    import os
+
+    from VISSSlib import reprocess
+
+    ui = uiSettings.load(None, stateDir=str(tmp_path / "state"))
+    queue = ui["queues"]["reprocess"]
+    os.makedirs(f"{queue}/queue")
+    out = tmp_path / "out.nc"
+    out.write_text("x")
+    future = int(time.time()) + 3600
+    for i, (ts, o) in enumerate(
+        [(future, out), (future, tmp_path / "missing.nc"), (0, out)]
+    ):
+        payload = {
+            "payload": [
+                ["VISSSlib.tools", "runCommandInQueue"],
+                [["cmd", str(o)]],
+                {},
+                -1,
+            ],
+            "id": f"id{i}",
+        }
+        with open(f"{queue}/queue/{ts}--id{i}.json", "w") as f:
+            json.dump(payload, f)
+    stuck = reprocess.stuckTasks(queue)
+    assert [os.path.basename(t["file"]) for t in stuck] == [f"{future}--id0.json"]
+    with pytest.raises(ValueError):
+        reprocess.deleteTasks(queue, [str(out)])
+
+    async def check(client, app):
+        r = await client.get("/queues")
+        assert "Remove 1 leftover entries" in await r.text()
+        r = await client.post("/queues/reprocess/stuck", allow_redirects=False)
+        assert r.status == 303
+        assert reprocess.queueDepth(queue) == 2
+        assert reprocess.stuckTasks(queue) == []
+        assert (await client.post("/queues/nope/stuck")).status == 404
+
+    run(ui, check)
+
+
+def test_localWorkerCount(tmp_path):
+    from VISSSlib import reprocess
+
+    import taskqueue
+    from functools import partial
+
+    import VISSSlib
+
+    ui = uiSettings.load(None, stateDir=str(tmp_path / "state"), localJobs=2)
+    queue = ui["queues"]["reprocess"]
+    # a task that keeps the worker busy; an idle worker exits at once
+    taskqueue.TaskQueue(f"fq://{queue}").insert(
+        [partial(VISSSlib.tools.runCommandInQueue, ("sleep 20", str(tmp_path / "o")))]
+    )
+
+    async def check(client, app):
+        r = await client.post(
+            "/queues/reprocess/workers", data={"n": "1"}, allow_redirects=False
+        )
+        assert r.status == 303
+        for _ in range(50):
+            if reprocess.localWorkerPids(queue):
+                break
+            await asyncio.sleep(0.2)
+        await asyncio.sleep(2)  # forked worker processes must not count
+        assert len(reprocess.localWorkerPids(queue)) == 1
+        for j in app[uiApp.JOBS].active(kind="worker"):
+            app[uiApp.JOBS].cancel(j["id"])
+
+    run(ui, check)

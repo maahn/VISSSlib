@@ -69,7 +69,16 @@ class JobManager:
             json.dump(job, f, indent=1)
         os.replace(tmp, self._path(job["id"]))
 
-    def submit(self, name, argv, deployment=None, kind=None, executor=None, link=None):
+    def submit(
+        self,
+        name,
+        argv,
+        deployment=None,
+        kind=None,
+        executor=None,
+        link=None,
+        cwd=None,
+    ):
         """
         Start a job.
 
@@ -88,6 +97,8 @@ class JobManager:
             :func:`executorFor` for processing jobs.
         link : str, optional
             UI page with the result of the job.
+        cwd : str, optional
+            Working directory of the job.
 
         Returns
         -------
@@ -114,7 +125,7 @@ class JobManager:
         self._save(job)
         try:
             job["handle"] = exe.submit(
-                argv, f"visss-{kind or 'job'}", job["log"], job["rc"]
+                argv, f"visss-{kind or 'job'}", job["log"], job["rc"], cwd=cwd
             )
             job["state"] = "running" if exe.kind == "local" else "queued"
         except Exception as e:  # noqa: BLE001 - record any submit error

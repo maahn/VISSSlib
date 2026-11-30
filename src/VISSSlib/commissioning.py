@@ -98,11 +98,15 @@ def estimateExposureDelay(exposure, brightness, flashDuration=None):
     for d in delays:
         for w in durations:
             x = np.clip(E - d, 0, w)
-            if x.max() == 0:
+            # constant x (e.g. flash completely inside all exposures) cannot
+            # separate dark level and gain
+            if np.ptp(x) == 0:
                 continue
             A = np.vstack([np.ones_like(x), x]).T
             coef, *_ = np.linalg.lstsq(A, B, rcond=None)
-            if coef[1] < 0:
+            # require a real brightness increase; for constant brightness
+            # lstsq returns a gain of +-1e-16 from rounding errors
+            if coef[1] * np.ptp(x) <= 1e-9 * max(1.0, np.abs(B).max()):
                 continue
             err = np.sqrt(np.mean((A @ coef - B) ** 2))
             if best is None or err < best[0] - 1e-12:

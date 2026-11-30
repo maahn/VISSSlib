@@ -137,6 +137,36 @@ def main():
     elif cmd == "quicklooks.metaRotationYearlyQuicklook":
         quicklooks.metaRotationYearlyQuicklook(args.year, args.settings)
 
+    # Reprocessing
+    elif cmd == "reprocess":
+        from . import reprocess
+
+        if args.executor == "slurm":
+            workers = reprocess.SlurmWorkers(
+                args.queue,
+                partition=args.partition,
+                cpusPerTask=args.cpus_per_task,
+                nice=args.nice,
+                timeLimit=args.time,
+            )
+        else:
+            workers = reprocess.LocalWorkers(args.queue, nJobs=args.n_jobs)
+        res = reprocess.reprocess(
+            args.settings,
+            args.case,
+            args.levels.split(","),
+            args.queue,
+            workers,
+            nWorkers=args.workers,
+            camera=args.camera,
+            skipExisting=not args.force,
+            withParents=args.with_parents,
+            dryRun=args.dry_run,
+            maxPasses=args.max_passes,
+            pollSeconds=args.poll_seconds,
+        )
+        print(res)
+
     # Web UI
     elif cmd == "ui":
         from .ui import app

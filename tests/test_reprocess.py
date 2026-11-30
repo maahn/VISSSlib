@@ -1,0 +1,93 @@
+import os
+import shutil
+from unittest import mock
+
+import pytest
+import VISSSlib
+from VISSSlib import reprocess
+
+from helpers import get_test_data_path, orderMtimes, readTestSettings
+
+
+@pytest.fixture
+def deployment(tmp_path):
+    readTestSettings("test_0.6/test_0.6.yaml")  # downloads data if missing
+    dst = tmp_path / "test_0.6"
+    shutil.copytree(f"{get_test_data_path()}/test_0.6", dst)
+    settings = str(dst / "test_0.6.yaml")
+    orderMtimes(VISSSlib.tools.readSettings(settings), "20260110")
+    return settings
+
+
+def test_reprocessForced(deployment, tmp_path):
+    queue = str(tmp_path / "queue")
+    config = VISSSlib.tools.readSettings(deployment)
+    ff = VISSSlib.files.FindFiles("20260110", "leader", config)
+    before = os.path.getmtime(ff.listFiles("level1track")[0])
+
+    dry = reprocess.reprocess(
+        deployment,
+        "20260110",
+        ["level1track"],
+        queue,
+        reprocess.LocalWorkers(queue, nJobs=1),
+        skipExisting=False,
+        dryRun=True,
+    )
+    assert dry["level1track"] == 1
+    assert reprocess.queueDepth(queue) == 0
+
+    workers = reprocess.LocalWorkers(queue, nJobs=1)
+    res = reprocess.reprocess(
+        deployment,
+        "20260110",
+        ["level1track"],
+        queue,
+        workers,
+        nWorkers=1,
+        skipExisting=False,
+        pollSeconds=1,
+    )
+    for p in workers.procs:
+        p.terminate()
+    assert res == {"level1track": 1, "passes": 0}
+    assert os.path.getmtime(ff.listFiles("level1track")[0]) > before
+    assert ff.listBroken("level1track") == []
+    assert reprocess.queueDepth(queue) == 0
+
+
+def test_metaRotationSerial(tmp_path):
+    """metaRotation is run in this process, never queued."""
+    queue = str(tmp_path / "queue")
+    workers = mock.Mock()
+    with (
+        mock.patch.object(
+            reprocess, "generateCommands", return_value={"leader": ["cmd"]}
+        ),
+        mock.patch.object(
+            VISSSlib.matching, "createMetaRotation"
+        ) as createMetaRotation,
+    ):
+        n = reprocess.processLevel(
+            "metaRotation", "s.yaml", "20260110", queue, workers, 2
+        )
+    assert n == 1
+    createMetaRotation.assert_called_once_with("20260110", "s.yaml", skipExisting=True)
+    workers.start.assert_not_called()
+    assert reprocess.queueDepth(queue) == 0
+
+
+def test_slurmWorkerName(tmp_path):
+    w = reprocess.SlurmWorkers(str(tmp_path / "q_EXPRESS"), partition="pq2")
+    assert reprocess.workerJobName(w.queue) == "visss-worker-q_EXPRESS"
+    with mock.patch.object(reprocess.subprocess, "run") as run:
+        run.return_value = mock.Mock(stdout="1\n2\n")
+        assert w.count() == 2
+        assert "visss-worker-q_EXPRESS" in run.call_args[0][0]
+    with mock.patch.object(w.executor, "submit", return_value="7") as submit:
+        w.start(2)
+    assert submit.call_count == 2
+    argv, name = submit.call_args[0][:2]
+    assert name == "visss-worker-q_EXPRESS"
+    assert argv[2:] == ["VISSSlib", "worker", w.queue, "--n-jobs", "1"]
+    assert submit.call_args[1]["cwd"] == reprocess.processingDir(w.queue)

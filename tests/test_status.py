@@ -5,7 +5,7 @@ import pytest
 import VISSSlib
 from VISSSlib import status
 
-from helpers import get_test_data_path, readTestSettings
+from helpers import get_test_data_path, orderMtimes, readTestSettings
 
 
 def test_classify():
@@ -27,16 +27,7 @@ def deployment(tmp_path):
     readTestSettings("test_0.6/test_0.6.yaml")  # downloads data if missing
     dst = tmp_path / "test_0.6"
     shutil.copytree(f"{get_test_data_path()}/test_0.6", dst)
-    # make mtimes follow the processing order, copying scrambles them
-    config = VISSSlib.tools.readSettings(str(dst / "test_0.6.yaml"))
-    t0 = 1.7e9
-    for ii, level in enumerate(["level0txt", "level0"] + status.statusLevels(config)):
-        for camera in ["leader", "follower"]:
-            ff = VISSSlib.files.FindFiles("20260110", camera, config)
-            if level not in ff.fnamesPatternExt:
-                continue
-            for f in ff.listFilesExt(level):
-                os.utime(f, (t0 + ii * 10, t0 + ii * 10))
+    orderMtimes(VISSSlib.tools.readSettings(str(dst / "test_0.6.yaml")), "20260110")
     return dst
 
 
@@ -58,6 +49,7 @@ def test_scan(deployment):
     assert st["20260109", "level1detect", "leader"] == "noinput"
     assert st["20260110", "level1detect", "leader"] == "complete"
     assert st["20260110", "level1detect", "follower"] == "complete"
+    assert st["20260110", "level2detect", "leader"] == "complete"
     assert st["20260110", "level1track", "leader"] == "missing"
     assert st["20260110", "level1match", "leader"] == "broken"
     assert st["20260110", "level2match", "leader"] == "accepted"

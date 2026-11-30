@@ -79,3 +79,30 @@ def downloadData():
     print(f"Removing zip file {zip_path}")
     os.remove(zip_path)
     return
+
+
+def orderMtimes(config, day):
+    """
+    Make the file times of a copied sample day follow the processing order.
+
+    Copying scrambles the times, so every level would look out of date. Raw
+    files get an old time; outputs are touched level by level with
+    tools.touchOutputFile, which also updates the freshness markers.
+    """
+    import time
+
+    from VISSSlib import status
+
+    old = time.time() - 3600
+    levels = status.statusLevels(config)
+    for camera in ["leader", "follower"]:
+        ff = VISSSlib.files.FindFiles(day, camera, config)
+        for level in ["level0txt", "level0"]:
+            for f in ff.listFilesExt(level):
+                os.utime(f, (old, old))
+    for level in levels:
+        for camera in ["leader", "follower"]:
+            ff = VISSSlib.files.FindFiles(day, camera, config)
+            for f in ff.listFiles(level):
+                VISSSlib.tools.touchOutputFile(f, config)
+        time.sleep(0.02)

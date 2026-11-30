@@ -3942,6 +3942,34 @@ For information about the commands, run
     p = subparsers.add_parser("matching.matchParticles", help="Match particles")
     _add_std_args(p, has_fname=True, has_case=False)
 
+    # Reprocessing
+    p = subparsers.add_parser(
+        "reprocess",
+        help="Reprocess levels one after the other via a task queue and workers",
+    )
+    _add_std_args(p, has_skip=False)
+    p.add_argument(
+        "--levels", default="all", help="Comma-separated levels in order, or 'all'"
+    )
+    p.add_argument("--queue", required=True, help="Task queue directory")
+    p.add_argument("--executor", default="local", choices=["local", "slurm"])
+    p.add_argument("--workers", type=int, default=2, help="Workers to keep running")
+    p.add_argument(
+        "--n-jobs", type=int, default=None, help="Processes per local worker"
+    )
+    p.add_argument("--camera", default=None, choices=["leader", "follower"])
+    p.add_argument(
+        "--force", action="store_true", help="Redo all files in the first pass"
+    )
+    p.add_argument("--with-parents", action="store_true")
+    p.add_argument("--dry-run", action="store_true", help="Only count commands")
+    p.add_argument("--max-passes", type=int, default=5)
+    p.add_argument("--poll-seconds", type=int, default=30)
+    p.add_argument("--partition", default=None, help="SLURM partition")
+    p.add_argument("--cpus-per-task", type=int, default=1, help="SLURM CPUs")
+    p.add_argument("--nice", type=int, default=None, help="SLURM nice value")
+    p.add_argument("--time", default=None, help="SLURM time limit")
+
     # Web UI
     p = subparsers.add_parser("ui", help="Start the web UI (needs VISSSlib[ui])")
     p.add_argument("--ui-settings", default=None, help="UI settings YAML file")

@@ -139,6 +139,18 @@ decisions go to ``<stateDir>/scheduler.log``. By hand::
     python -m VISSSlib scheduler.pass settings.yaml --lookback 30 --queue Q --dry-run
     python -m VISSSlib scheduler.tick --ui-settings ui.yaml
 
+Scale
+-----
+
+Pages read only one day or the status snapshot, never a whole deployment.
+Tested with one year of a synthetic deployment (576 raw files a day plus
+level1detect, 263,000 files): a status scan of the whole year takes about
+12 s (as a background job); overview, calendar, day view and alignment pages
+load in under 50 ms; the queue tab with 100,000 queued tasks in about 0.2 s.
+Records that grow over time are limited: finished jobs older than 60 days are
+deleted (the newest 200 are kept), the scheduler log is rotated at 5 MB, the
+newest 200 pass results per deployment are kept.
+
 Status
 ------
 

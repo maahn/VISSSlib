@@ -425,3 +425,50 @@ def test_configEditor(tmp_path, deployment):
     assert log[:2] == ["accept", "note"]
     leftovers = [f for f in os.listdir(repo) if ".tmp" in f or ".check." in f]
     assert leftovers == []
+
+
+def test_manyJobs(tmp_path):
+    import json
+    import os
+
+    ui = uiSettings.load(None, stateDir=str(tmp_path))
+    jm = jobs.JobManager(ui)
+    slow = jm.submit("slow", [sys.executable, "-c", "import time; time.sleep(30)"])
+    # 300 newer finished jobs, and 300 old ones
+    for i, day in enumerate(["20990101"] * 300 + ["20000101"] * 300):
+        jid = f"{day}-{i // 60:02d}{i % 60:02d}00-{i:06x}"
+        rec = dict(
+            id=jid,
+            name="x",
+            deployment=None,
+            kind="worker",
+            argv=["x"],
+            executor="local",
+            log=str(tmp_path / f"jobs/{jid}.log"),
+            rc=str(tmp_path / f"jobs/{jid}.rc"),
+            created="x",
+            state="done",
+            handle="1",
+            link=None,
+        )
+        with open(tmp_path / f"jobs/{jid}.json", "w") as f:
+            json.dump(rec, f)
+    assert [j["id"] for j in jm.active()] == [slow["id"]]  # not in the newest 100
+    assert len(jm.list()) == 100
+    assert jm.prune(keepDays=60, keepMin=200) == 300
+    assert len(os.listdir(tmp_path / "jobs")) == 300 + 2  # + slow .json/.log
+    assert jm.get(slow["id"])["state"] == "running"
+    jm.cancel(slow["id"])
+
+
+def test_schedulerLogRotation(tmp_path):
+    from VISSSlib import scheduler
+
+    ui = uiSettings.load(None, stateDir=str(tmp_path))
+    scheduler.appendLog(ui, ["a" * 100] * 20, maxBytes=1000)
+    scheduler.appendLog(ui, ["new line"], maxBytes=1000)
+    assert (tmp_path / "scheduler.log.1").exists()
+    assert scheduler.tailLog(ui) == "new line\n"
+    scheduler.appendLog(ui, [f"line {i}" for i in range(5000)], maxBytes=10**9)
+    tail = scheduler.tailLog(ui, nBytes=100)
+    assert tail.endswith("line 4999\n") and tail.startswith("line ")

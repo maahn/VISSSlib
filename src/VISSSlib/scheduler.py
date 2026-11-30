@@ -300,6 +300,9 @@ def runPass(settings, lookback, queue, dryRun=True, resultFile=None):
         os.makedirs(os.path.dirname(resultFile), exist_ok=True)
         with open(resultFile, "w") as f:
             json.dump(res, f, indent=1)
+        old = sorted(glob.glob(os.path.join(os.path.dirname(resultFile), "*.json")))
+        for f in old[:-200]:  # keep the newest 200 results
+            os.remove(f)
     log.info(
         f"pass {os.path.basename(settings)}: metaRotation {res['metaRotation']} "
         f"({res['metaRotationPending']} pending), {res['commands']} command(s)"
@@ -380,6 +383,31 @@ def _saveState(uiSettings, state):
 
 def schedulerLog(uiSettings):
     return os.path.join(uiSettings["stateDir"], "scheduler.log")
+
+
+def appendLog(uiSettings, lines, maxBytes=5_000_000):
+    """Append to the scheduler log; at ``maxBytes`` it moves to ``.1``."""
+    path = schedulerLog(uiSettings)
+    try:
+        if os.path.getsize(path) > maxBytes:
+            os.replace(path, path + ".1")
+    except OSError:
+        pass
+    with open(path, "a") as f:
+        for line in lines:
+            f.write(line + "\n")
+
+
+def tailLog(uiSettings, nBytes=20000):
+    """End of the scheduler log."""
+    try:
+        with open(schedulerLog(uiSettings), "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - nBytes))
+            text = f.read().decode(errors="replace")
+    except OSError:
+        return ""
+    return text.split("\n", 1)[1] if len(text) >= nBytes else text
 
 
 def _readSpool(path, deployments):
@@ -543,9 +571,7 @@ def tick(uiSettings, now=None, jobs=None):
         f"{', paused' if schedule['paused'] else ''}, "
         f"{len(deployments)} active deployment(s){tag}"
     )
-    with open(schedulerLog(uiSettings), "a") as f:
-        for m in [summary] + msgs:
-            f.write(f"{now:%Y-%m-%d %H:%M:%S} {m}\n")
+    appendLog(uiSettings, [f"{now:%Y-%m-%d %H:%M:%S} {m}" for m in [summary] + msgs])
     return [summary] + msgs
 
 

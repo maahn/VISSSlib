@@ -544,6 +544,34 @@ def redrawQuicklooks(settings, case, skipExisting=False):
     return result
 
 
+def queueStats(queue):
+    """
+    Counts of a queue in one pass over its directory.
+
+    Returns
+    -------
+    dict
+        ``depth`` (all tasks), ``leased`` (lease in the future) and
+        ``leasedFiles``.
+    """
+    now = time.time()
+    depth = 0
+    leased = []
+    try:
+        entries = os.scandir(os.path.join(queue, "queue"))
+    except FileNotFoundError:
+        return dict(depth=0, leased=0, leasedFiles=[])
+    with entries:
+        for e in entries:
+            depth += 1
+            try:
+                if int(e.name.split("--")[0]) > now:
+                    leased.append(e.path)
+            except ValueError:
+                pass
+    return dict(depth=depth, leased=len(leased), leasedFiles=sorted(leased))
+
+
 def queueTasks(queue, leasedOnly=False):
     """
     Tasks in a queue.
@@ -563,14 +591,15 @@ def queueTasks(queue, leasedOnly=False):
     """
     import json
 
-    now = time.time()
+    if leasedOnly:
+        candidates = queueStats(queue)["leasedFiles"]
+    else:
+        candidates = sorted(glob.glob(os.path.join(queue, "queue", "*")))
     out = []
-    for f in sorted(glob.glob(os.path.join(queue, "queue", "*"))):
+    for f in candidates:
         try:
             ts = int(os.path.basename(f).split("--")[0])
         except ValueError:
-            continue
-        if leasedOnly and ts <= now:
             continue
         command = output = None
         try:

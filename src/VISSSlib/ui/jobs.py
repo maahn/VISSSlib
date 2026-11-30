@@ -4,6 +4,7 @@ import datetime
 import json
 import os
 import re
+import time
 import uuid
 
 from . import executor as executorModule
@@ -52,6 +53,9 @@ class JobManager:
         self.dir = os.path.join(uiSettings["stateDir"], "jobs")
         os.makedirs(self.dir, exist_ok=True)
         self._executors = {}
+        # records of finished jobs do not change any more
+        self._final = {}
+        self._lastPrune = 0.0
 
     def executor(self, kind):
         if kind not in self._executors:
@@ -105,6 +109,9 @@ class JobManager:
         dict
             The job record.
         """
+        if time.time() - self._lastPrune > 3600:
+            self._lastPrune = time.time()
+            self.prune()
         now = datetime.datetime.now()
         jobId = f"{now:%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
         exe = self.executor(executor or self.uiSettings["mode"])
@@ -137,6 +144,8 @@ class JobManager:
 
     def get(self, jobId):
         """Job record with an updated state."""
+        if jobId in self._final:
+            return self._final[jobId]
         with open(self._path(jobId)) as f:
             job = json.load(f)
         if job["state"] not in FINAL and job["handle"] is not None:
@@ -144,25 +153,68 @@ class JobManager:
             if st != job["state"]:
                 job["state"] = st
                 self._save(job)
+        if job["state"] in FINAL:
+            self._final[jobId] = job
         return job
 
-    def list(self, n=100):
-        """Newest ``n`` jobs."""
-        ids = sorted(
+    def _ids(self):
+        """All job ids, newest first."""
+        return sorted(
             (f[:-5] for f in os.listdir(self.dir) if f.endswith(".json")),
             reverse=True,
-        )[:n]
-        return [self.get(i) for i in ids]
+        )
+
+    def list(self, n=100):
+        """Newest ``n`` jobs (all with None)."""
+        return [self.get(i) for i in self._ids()[:n]]
 
     def active(self, deployment=None, kind=None):
-        """Jobs that are queued or running, optionally filtered."""
-        return [
-            j
-            for j in self.list()
-            if j["state"] not in FINAL
-            and (deployment is None or j["deployment"] == deployment)
-            and (kind is None or j["kind"] == kind)
-        ]
+        """Jobs that are queued or running (of all jobs), optionally filtered."""
+        out = []
+        for i in self._ids():
+            try:
+                j = self.get(i)
+            except (OSError, ValueError):
+                continue
+            if (
+                j["state"] not in FINAL
+                and (deployment is None or j["deployment"] == deployment)
+                and (kind is None or j["kind"] == kind)
+            ):
+                out.append(j)
+        return out
+
+    def prune(self, keepDays=60, keepMin=200):
+        """
+        Delete records and logs of finished jobs older than ``keepDays``; the
+        newest ``keepMin`` jobs are always kept.
+
+        Returns
+        -------
+        int
+            Number of deleted jobs.
+        """
+        cutoff = (datetime.datetime.now() - datetime.timedelta(days=keepDays)).strftime(
+            "%Y%m%d-%H%M%S"
+        )
+        n = 0
+        for jobId in self._ids()[keepMin:]:
+            if jobId >= cutoff:
+                continue
+            try:
+                job = self.get(jobId)
+            except (OSError, ValueError):
+                continue
+            if job["state"] not in FINAL:
+                continue
+            for f in [job["log"], job["rc"], self._path(jobId)]:
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
+            self._final.pop(jobId, None)
+            n += 1
+        return n
 
     def cancel(self, jobId):
         job = self.get(jobId)

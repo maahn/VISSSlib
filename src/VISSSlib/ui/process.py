@@ -220,9 +220,10 @@ async def queues(request):
         stuck = reprocess.stuckTasks(queue)
         busy = _activeOnQueue(request, queue)
         stopped = os.path.exists(os.path.join(queue, "STOP"))
+        qs = reprocess.queueStats(queue)
         stats = [
-            ("tasks", reprocess.queueDepth(queue)),
-            ("leased", reprocess.leasedCount(queue)),
+            ("tasks", qs["depth"]),
+            ("leased", qs["leased"]),
             ("in progress", reprocess.processingCount(queue)),
             ("workers", _workerCount(ui, queue)),
         ]

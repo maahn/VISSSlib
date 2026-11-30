@@ -48,14 +48,6 @@ def passSummary(res, short=False):
     return txt
 
 
-def _tail(path, n=150):
-    try:
-        with open(path) as f:
-            return "".join(f.readlines()[-n:])
-    except OSError:
-        return ""
-
-
 def _allDeployments(ui):
     """name -> live? for all configs."""
     out = {}
@@ -249,7 +241,7 @@ async def schedulePage(request, message=None, error=None, yamlText=None):
         "<button class='small'>Run scheduler round now</button></form></div></div>"
         "<div class='card'><div class='card-title'>Scheduler log</div>"
         "<pre class='log wrap' style='max-height:220px'>"
-        f"{esc(_tail(scheduler.schedulerLog(ui)) or 'empty')}</pre></div></div>"
+        f"{esc(scheduler.tailLog(ui) or 'empty')}</pre></div></div>"
         "<h2>Scheduled deployments</h2>"
         + (
             "<div class='table'><table><tr><th>deployment</th><th>lookback</th>"

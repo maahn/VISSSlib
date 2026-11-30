@@ -134,6 +134,7 @@ def page(request, title, body):
     ui = request.app[UI]
     nav = (
         '<a href="/">Overview</a> <a href="/jobs">Jobs</a> <a href="/queues">Queues</a>'
+        ' <a href="/schedule">Schedule</a>'
     )
     if ui["auth"]:
         nav += ' <a href="/logout">Log out</a>'
@@ -224,6 +225,12 @@ async def overview(request):
                 d = d[d.state == "complete"]
                 if len(d):
                     info.append(f"{lvl} complete until {d.day.max()}")
+        from . import schedule as scheduleUi
+        from .. import scheduler
+
+        lastPass = scheduler.lastPassResult(ui, name)
+        if lastPass is not None:
+            info.append(esc(scheduleUi.passSummary(lastPass)))
         active = request.app[JOBS].active(deployment=name)
         if active:
             info.append(f"{len(active)} job(s) running")
@@ -645,11 +652,12 @@ def createApp(uiSettings, extraConfigs=None):
             web.get("/logout", logout),
         ]
     )
-    from . import align, configedit, process
+    from . import align, configedit, process, schedule
 
     app.add_routes(align.routes())
     app.add_routes(configedit.routes())
     app.add_routes(process.routes())
+    app.add_routes(schedule.routes())
     return app
 
 

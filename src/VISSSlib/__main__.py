@@ -180,6 +180,12 @@ def main():
         if any(v != "ok" for v in res.values()):
             sys.exit(1)
 
+    # Scheduler
+    elif cmd in ["scheduler.tick", "scheduler.pass"]:
+        from . import scheduler
+
+        scheduler.main(args)
+
     # Web UI
     elif cmd == "ui":
         from .ui import app

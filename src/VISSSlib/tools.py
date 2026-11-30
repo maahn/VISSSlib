@@ -3380,7 +3380,13 @@ def worker1(
     out = None
     idleRounds = 0
     idleRoundsBeforeExit = max(1, round(maxIdleSeconds / waitTime))
+    stop = os.path.join(queue, "STOP")
     while True:
+        if os.path.exists(stop):
+            # pause or end of the time window (see scheduler): finish, do not
+            # lease anything new
+            log.warning(f"worker {ww}: {stop} exists, not leasing new tasks")
+            break
         if _queueHasLeasableTask(tq):
             if status is not None:
                 status[ww] = 1
@@ -3388,7 +3394,8 @@ def worker1(
                 out = tq.poll(
                     verbose=True,
                     tally=True,
-                    stop_fn=lambda: not _queueHasLeasableTask(tq),
+                    stop_fn=lambda: os.path.exists(stop)
+                    or not _queueHasLeasableTask(tq),
                     lease_seconds=leaseSeconds,
                     backoff_exceptions=[BlockingIOError],
                 )
@@ -3974,6 +3981,19 @@ For information about the commands, run
         "quicklooks.redraw", help="Draw all quicklooks of a day or range"
     )
     _add_std_args(p)
+
+    # Scheduler
+    p = subparsers.add_parser(
+        "scheduler.tick", help="One scheduler round (run from cron)"
+    )
+    p.add_argument("--ui-settings", required=True, help="UI settings YAML file")
+    p.add_argument("--now", default=None, help="Pretend time (ISO), for tests")
+    p = subparsers.add_parser("scheduler.pass", help="Nightly pass of one deployment")
+    p.add_argument("settings", help="Settings YAML file")
+    p.add_argument("--lookback", default="30", help="Days back, or YYYYMMDD-YYYYMMDD")
+    p.add_argument("--queue", required=True, help="Task queue directory")
+    p.add_argument("--dry-run", action="store_true", help="Only report")
+    p.add_argument("--result", default=None, help="JSON result file")
 
     # Web UI
     p = subparsers.add_parser("ui", help="Start the web UI (needs VISSSlib[ui])")

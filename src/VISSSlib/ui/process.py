@@ -203,6 +203,7 @@ async def queues(request):
         os.makedirs(os.path.join(queue, "queue"), exist_ok=True)
         stuck = reprocess.stuckTasks(queue)
         busy = _activeOnQueue(request, queue)
+        stopped = os.path.exists(os.path.join(queue, "STOP"))
         jobLinks = " ".join("<a href='/jobs/%s'>job</a>" % j["id"] for j in busy)
         stuckHtml = ""
         if stuck:
@@ -221,7 +222,9 @@ async def queues(request):
             f"<td>{jobLinks}</td>"
             f"<td><form method='post' action='/queues/{qname}/workers'>"
             f"<input name='n' size='2' value='{ui['workers']}'> "
-            f"<button>Start workers</button></form></td></tr>"
+            f"<button>Start workers</button></form> "
+            f"<form class='inline' method='post' action='/queues/{qname}/stop'>"
+            f"<button>{'Resume' if stopped else 'Pause'}</button></form></td></tr>"
         )
     where = "SLURM jobs" if ui["mode"] == "slurm" else "local processes"
     body = (
@@ -282,6 +285,18 @@ async def startWorkers(request):
     raise web.HTTPSeeOther("/queues")
 
 
+async def toggleStop(request):
+    """Pause (STOP file: workers finish their task and stop leasing) or resume."""
+    queue = _queueByName(request)
+    stop = os.path.join(queue, "STOP")
+    if os.path.exists(stop):
+        os.remove(stop)
+    else:
+        with open(stop, "w") as f:
+            f.write("paused in the UI\n")
+    raise web.HTTPSeeOther("/queues")
+
+
 async def removeStuck(request):
     queue = _queueByName(request)
     stuck = reprocess.stuckTasks(queue)
@@ -317,4 +332,5 @@ def routes():
         web.get("/queues", queues),
         web.post("/queues/{queue}/workers", startWorkers),
         web.post("/queues/{queue}/stuck", removeStuck),
+        web.post("/queues/{queue}/stop", toggleStop),
     ]

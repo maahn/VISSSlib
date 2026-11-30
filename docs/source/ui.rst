@@ -42,6 +42,7 @@ All keys are optional (defaults in :mod:`VISSSlib.ui.settings`)::
     statusDays: 30              # days of "refresh status"
     queues:                     # task queues; shared file system for SLURM
       reprocess: /projekt6/ag_maahn/visss_queue_reprocess
+      scheduled: /projekt6/ag_maahn/visss_queue_scheduled
     workers: 2                  # workers per reprocess job
     localJobs: null             # processes per local worker
     localNice: 10
@@ -97,9 +98,46 @@ Queues
     Tasks, leased tasks, commands in progress and workers per queue; start
     workers; remove leftover entries (leased, output already there, no worker
     on it), which otherwise block the drain until their lease ends.
+Schedule
+    The scheduled processing (:mod:`VISSSlib.scheduler`), see below.
 Jobs
     Jobs with state and log; running jobs can be stopped (on SLURM this
     runs ``scancel`` after a confirmation).
+
+Scheduled processing
+--------------------
+
+One cron line of the processing user runs ``python -m VISSSlib scheduler.tick
+--ui-settings ui.yaml`` every 10 minutes; a second one restarts the UI if it is
+not running. The Schedule tab shows both lines and can install or remove them
+(lines marked ``# VISSS-UI``; other crontab lines are kept). The schedule
+itself lives in ``<stateDir>/schedule.yaml`` and is edited in the tab, so
+changing it never rewrites the crontab. Each tick:
+
+* starts the **nightly pass** (``passTimes``) of every active deployment
+  (live, i.e. ``end: today``, plus ``allow``, minus ``deny``) as a local job:
+  metaRotation of the last ``lookback`` days day after day, then the rest of
+  the chain up to allDone into the ``scheduled`` queue (no duplicates). A
+  failing metaRotation that needs ``tools.copyLastMetaRotation`` is only
+  reported. The result of each pass is shown in the tab and on the overview;
+* starts **workers** for the ``scheduled`` queue inside the time ``window``
+  every ``checkEvery`` minutes (``startDelay`` minutes after a pass), up to
+  ``maxWorkers``;
+* sets a ``STOP`` file in the queue outside the window (``stopAtWindowEnd``)
+  or while ``paused``: workers finish their task and lease nothing new. The
+  Queues tab can set and remove it by hand for any queue;
+* handles **transfer notifications**: the data transfer writes
+  ``<spoolDir>/<settings name>.transfer``; when its time changes, the cheap
+  steps (``products.processRealtime``) run for the last ``realtimeDays``
+  days. The file content is not trusted: only a known settings name and
+  ``YYYYMMDD`` days are used.
+
+``dryRun: true`` (the default) only logs these decisions and makes the pass
+report what it would do; nothing is processed, queued or started. All
+decisions go to ``<stateDir>/scheduler.log``. By hand::
+
+    python -m VISSSlib scheduler.pass settings.yaml --lookback 30 --queue Q --dry-run
+    python -m VISSSlib scheduler.tick --ui-settings ui.yaml
 
 Status
 ------
@@ -130,6 +168,9 @@ API
    :members:
 
 .. automodule:: VISSSlib.reprocess
+   :members:
+
+.. automodule:: VISSSlib.scheduler
    :members:
 
 .. automodule:: VISSSlib.ui.executor

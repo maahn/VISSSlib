@@ -27,7 +27,7 @@ DEFAULTS = {
     "localNice": 10,
     # task queues; must be on a file system the workers see (SLURM: shared).
     # default: <stateDir>/queues/<name>
-    "queues": {"reprocess": None},
+    "queues": {"reprocess": None, "scheduled": None},
     # workers kept running while a reprocess job drains its queue
     "workers": 2,
     # processes per local worker (default: half the CPUs)

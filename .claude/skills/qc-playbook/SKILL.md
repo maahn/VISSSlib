@@ -223,7 +223,7 @@ classify the cause:
    a Z bias of >= 2 px on the file's own level1match pairs and the interpolated
    one reduces it below 70 %. Rewrite the metaRotation file with
    `tools.touchOutputFile` (real mtime!), then regenerate the children with
-   `scripts/reprocess_levels.py --levels level1match level1track level2match level2track`
+   `python -m VISSSlib reprocess <settings> <case> --queue <queue> --executor slurm --levels level1match,level1track,level2match,level2track`
    (and `level3combinedRiming` where enabled). New days are already protected by
    `createMetaRotation` (clear outliers only). Do not replace on geometry alone:
    about half of such candidates match fine because the rotation parameters

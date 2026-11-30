@@ -113,7 +113,7 @@ for the problem categories that don't need visual judgment to spot --
                  fixes.despikeRotationWithMatches (evidence-based,
                  replaces only files whose pairs agree better with the
                  interpolated rotation) and rerun the children with
-                 scripts/reprocess_levels.py. Other causes: follower
+                 python -m VISSSlib reprocess. Other causes: follower
                  restart / unresolved frame mapping (MOSAiC), a timing
                  glitch.
   - level2_ratio_suspect  minutes in which level2detect shows particles

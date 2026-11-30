@@ -117,8 +117,8 @@ blur threshold: single-camera excess = threshold too low). It is derived with
 
 4. Paste the text into ``blurTables.BLUR_TABLES``, list the days and the hold-out
    result in the docstring of ``blurTables.py``, set ``level2.blurTable`` in the
-   settings file and rebuild ``level2detect`` (``scripts/reprocess_levels.py
-   --levels level2detect --skip-existing false``). Afterwards compare the leader
+   settings file and rebuild ``level2detect`` (``python -m VISSSlib reprocess
+   settings.yaml 0 --levels level2detect --force --queue <queue>``). Afterwards compare the leader
    and follower PSDs: the ratio of their total concentrations should scatter around 1.
 
 Known limitations

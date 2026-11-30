@@ -163,6 +163,11 @@ def main():
             args.follower_time,
             outDir=args.out_dir,
             skipExisting=args.skip_existing,
+            seedKwargs=(
+                {"minSamples4rot": args.min_samples4rot}
+                if args.min_samples4rot
+                else None
+            ),
         )
         print("\n".join(report["moves"]))
         print(f"report: {report['files']['report']}")

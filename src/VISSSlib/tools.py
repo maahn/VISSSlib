@@ -3955,6 +3955,12 @@ For information about the commands, run
         "follower_time", help="Start of the follower file, YYYYMMDD-HHMMSS"
     )
     p.add_argument("--out-dir", default=None, help="Output directory")
+    p.add_argument(
+        "--min-samples4rot",
+        default=None,
+        type=int,
+        help="Minimum matched particles of the rotation estimate (small files)",
+    )
 
     # Tracking commands
     p = subparsers.add_parser("tracking.trackParticles", help="Track particles")

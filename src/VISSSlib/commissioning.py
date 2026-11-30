@@ -562,6 +562,26 @@ def plotAlignment(report, config, fname=None, matchedDat=None):
     return fig
 
 
+def alignmentDir(config, leaderTime=None):
+    """
+    Default output directory of :func:`alignCameras`.
+
+    ``pathQuicklooks`` with level ``commissioning``; with ``leaderTime`` the
+    sub-directory of that run.
+    """
+    import os
+
+    from . import __version__, tools
+
+    config = tools.readSettings(config)
+    base = config.pathQuicklooks.format(
+        level="commissioning",
+        version=".".join(__version__.split(".")[:2]),
+        site=config.site,
+    )
+    return base if leaderTime is None else os.path.join(base, leaderTime)
+
+
 def alignCameras(
     settings,
     leaderTime,
@@ -613,18 +633,11 @@ def alignCameras(
     import pandas as pd
     import yaml
 
-    from . import __version__, detection, files, matching, tools
+    from . import detection, files, matching, tools
 
     config = tools.readSettings(settings)
     if outDir is None:
-        outDir = os.path.join(
-            config.pathQuicklooks.format(
-                level="commissioning",
-                version=".".join(__version__.split(".")[:2]),
-                site=config.site,
-            ),
-            leaderTime,
-        )
+        outDir = alignmentDir(config, leaderTime)
     os.makedirs(outDir, exist_ok=True)
 
     fnamesL1 = {}

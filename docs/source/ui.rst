@@ -11,6 +11,11 @@ same UI runs in two modes:
     On the institute server. Processing jobs are submitted with ``sbatch``;
     status scans still run locally, because they only read files.
 
+metaRotation always runs locally, also in SLURM mode
+(:data:`VISSSlib.ui.jobs.LOCAL_ONLY_LEVELS`): each day starts from the result
+of the previous day, so the days must be processed one after the other and
+SLURM gains nothing.
+
 Install the extra and start it::
 
     pip install -e .[ui]
@@ -63,6 +68,13 @@ Day
 Settings
     The YAML file, its validation with :func:`VISSSlib.tools.readSettings`,
     and the known issues.
+Camera alignment
+    Pick a leader and a follower level0 file of a day (files that may still
+    be recording are marked), run
+    :func:`VISSSlib.commissioning.alignCameras` as a job, and see the camera
+    moves, the plot and the ``rotate`` snippet. "Re-check after moving"
+    starts the next round; earlier checks stay listed. See
+    :doc:`commissioning`.
 Jobs
     Jobs with state and log; running jobs can be stopped (on SLURM this
     runs ``scancel`` after a confirmation).

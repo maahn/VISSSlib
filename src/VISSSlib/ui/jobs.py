@@ -10,6 +10,32 @@ from . import executor as executorModule
 
 FINAL = ["done", "failed", "lost", "cancelled"]
 
+#: Levels that always run locally, also in SLURM mode: metaRotation must be
+#: processed day after day in order (each day starts from the previous one),
+#: so it gains nothing from SLURM and must not be split across workers.
+LOCAL_ONLY_LEVELS = ["metaRotation"]
+
+
+def executorFor(levels, mode):
+    """
+    Executor for a job that processes ``levels``.
+
+    Parameters
+    ----------
+    levels : list of str
+        Levels the job processes.
+    mode : str
+        UI mode, ``local`` or ``slurm``.
+
+    Returns
+    -------
+    str
+        ``local`` if any level is in :data:`LOCAL_ONLY_LEVELS`, else ``mode``.
+    """
+    if any(level in LOCAL_ONLY_LEVELS for level in levels):
+        return "local"
+    return mode
+
 
 class JobManager:
     """
@@ -43,7 +69,7 @@ class JobManager:
             json.dump(job, f, indent=1)
         os.replace(tmp, self._path(job["id"]))
 
-    def submit(self, name, argv, deployment=None, kind=None, executor=None):
+    def submit(self, name, argv, deployment=None, kind=None, executor=None, link=None):
         """
         Start a job.
 
@@ -58,7 +84,10 @@ class JobManager:
         kind : str, optional
             Type of job, e.g. ``status``; used to avoid duplicates.
         executor : str, optional
-            ``local`` or ``slurm``; default the UI mode.
+            ``local`` or ``slurm``; default the UI mode. Use
+            :func:`executorFor` for processing jobs.
+        link : str, optional
+            UI page with the result of the job.
 
         Returns
         -------
@@ -80,6 +109,7 @@ class JobManager:
             created=now.isoformat(timespec="seconds"),
             state="queued",
             handle=None,
+            link=link,
         )
         self._save(job)
         try:

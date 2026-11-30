@@ -231,6 +231,7 @@ async def overview(request):
             f"<div class='muted'>{esc(config.get('name', ''))}, "
             f"{esc(config.start)} – {esc(config.end)}{live}</div>"
             + "".join(f"<div>{i}</div>" for i in info)
+            + f"<div><a href='/d/{quote(name)}/align'>Camera alignment</a></div>"
             + f"<form class='inline' method='post' action='/d/{quote(name)}/refresh'>"
             f"<input type='hidden' name='case' value='{case}'>"
             f"<button>Refresh status (last {ui['statusDays']} days)</button></form>"
@@ -321,7 +322,8 @@ async def calendarView(request):
     case = f"{first:%Y%m%d}-{last:%Y%m%d}"
     body = (
         f"<h1>{esc(name)}</h1>"
-        f"<p><a href='/d/{quote(name)}/config'>Settings</a></p>"
+        f"<p><a href='/d/{quote(name)}/config'>Settings</a> · "
+        f"<a href='/d/{quote(name)}/align'>Camera alignment</a></p>"
         f"<p>{nav} "
         f"<form class='inline' method='post' action='/d/{quote(name)}/refresh'>"
         f"<input type='hidden' name='case' value='{case}'>"
@@ -514,7 +516,12 @@ async def jobView(request):
         f"<p>{esc(job['state'])} on {esc(job['executor'])}"
         f" (handle {esc(job['handle'])}), started {esc(job['created'])} {cancel}</p>"
         f"<p class='muted'><code>{esc(' '.join(job['argv']))}</code></p>"
-        f"<pre id='log'>{esc(jm.tail(job['id']))}</pre>"
+        + (
+            f"<p><a href='{esc(job['link'])}'><b>Show result</b></a></p>"
+            if job.get("link") and job["state"] == "done"
+            else ""
+        )
+        + f"<pre id='log'>{esc(jm.tail(job['id']))}</pre>"
     )
     if not final:
         body += "<script>setTimeout(()=>location.reload(),5000)</script>"
@@ -622,6 +629,9 @@ def createApp(uiSettings, extraConfigs=None):
             web.get("/logout", logout),
         ]
     )
+    from . import align
+
+    app.add_routes(align.routes())
     return app
 
 

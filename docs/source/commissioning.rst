@@ -28,12 +28,14 @@ Workflow
    (:func:`VISSSlib.commissioning.alignmentReport`).
 5. Move the cameras if needed and go back to 0.
 
+In the web UI (:doc:`ui`), open a deployment and choose *Camera alignment*.
 On the command line::
 
     python -m VISSSlib commissioning.alignCameras settings.yaml \
         YYYYMMDD-HHMMSS YYYYMMDD-HHMMSS --skip-existing
 
-The two times are the start times of the leader and the follower file. The
+The two times are the start times of the leader and the follower file. For
+files with few particles add ``--min-samples4rot 10``. The
 output (matched particles, ``alignment_<time>.png`` and
 ``alignment_<time>.yaml``) goes to ``pathQuicklooks`` with level
 ``commissioning`` or to ``--out-dir``. The level1detect files are written to

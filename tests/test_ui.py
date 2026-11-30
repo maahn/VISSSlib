@@ -170,3 +170,53 @@ def test_slurmExecutor(tmp_path):
         assert exe.state("12345", str(tmp_path / "rc")) == "lost"
     (tmp_path / "rc").write_text("0\n")
     assert exe.state("12345", str(tmp_path / "rc")) == "done"
+
+
+def test_executorFor():
+    assert jobs.executorFor(["level1detect"], "slurm") == "slurm"
+    assert jobs.executorFor(["metaRotation", "level1match"], "slurm") == "local"
+    assert jobs.executorFor(["metaRotation"], "local") == "local"
+
+
+def test_align(tmp_path, deployment):
+    ui = _ui(tmp_path, deployment)
+
+    async def check(client, app):
+        r = await client.get("/d/test_0.6/align?day=20260110")
+        text = await r.text()
+        assert r.status == 200
+        assert "value='20260110-083000'" in text and "Check alignment" in text
+        r = await client.post(
+            "/d/test_0.6/align",
+            data={"leader": "20260110-083000", "follower": "20260110-999999"},
+        )
+        assert r.status == 400
+        r = await client.post(
+            "/d/test_0.6/align",
+            data={
+                "leader": "20260110-083000",
+                "follower": "20260110-083000",
+                "minSamples4rot": "10",
+            },
+            allow_redirects=False,
+        )
+        assert r.status == 303
+        jobId = r.headers["Location"].split("/")[-1]
+        for _ in range(600):
+            job = app[uiApp.JOBS].get(jobId)
+            if job["state"] in jobs.FINAL:
+                break
+            await asyncio.sleep(1)
+        assert job["state"] == "done", app[uiApp.JOBS].tail(jobId)
+        r = await client.get(f"/jobs/{jobId}")
+        assert "Show result" in await r.text()
+        r = await client.get(job["link"])
+        text = await r.text()
+        assert r.status == 200 and "move follower sideways" in text
+        assert "camera_Ofz" in text
+        r = await client.get(job["link"] + "/plot")
+        assert r.status == 200 and r.content_type == "image/png"
+        r = await client.get("/d/test_0.6/align?day=20260110")
+        assert job["link"] in await r.text()
+
+    run(ui, check)

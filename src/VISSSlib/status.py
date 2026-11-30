@@ -10,6 +10,7 @@ away and rebuilt at any time (:class:`StatusStore`).
 
 import datetime
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -141,15 +142,49 @@ def readKnownIssues(config):
     if fname is None or not os.path.isfile(fname):
         return []
     with open(fname) as f:
-        entries = yaml.safe_load(f) or []
+        return parseKnownIssues(yaml.safe_load(f))
+
+
+def parseKnownIssues(entries):
+    """
+    Check and expand the entries of a knownIssues file.
+
+    Parameters
+    ----------
+    entries : list of dict or None
+        Content of the file, see :func:`readKnownIssues`.
+
+    Returns
+    -------
+    list of dict
+
+    Raises
+    ------
+    ValueError
+        If the content does not follow the format.
+    """
+    entries = entries or []
+    if not isinstance(entries, list):
+        raise ValueError("knownIssues must be a list of entries")
     out = []
     for e in entries:
+        if not isinstance(e, dict) or "days" not in e:
+            raise ValueError(f"entry without days: {e!r}")
+        unknown = set(e) - {"days", "levels", "camera", "reason"}
+        if unknown:
+            raise ValueError(f"unknown keys {sorted(unknown)} in {e!r}")
+        if e.get("camera") not in [None, "leader", "follower"]:
+            raise ValueError(f"camera must be leader or follower: {e!r}")
+        if e.get("levels") is not None and not isinstance(e["levels"], list):
+            raise ValueError(f"levels must be a list: {e!r}")
         days = e["days"]
         if not isinstance(days, list):
             days = [days]
         expanded = set()
         for d in days:
             d = str(d)
+            if not re.fullmatch(r"[0-9]{8}(-[0-9]{8})?", d):
+                raise ValueError(f"days must be YYYYMMDD or YYYYMMDD-YYYYMMDD: {d}")
             if "-" in d:
                 start, end = d.split("-")
                 for dd in np.arange(

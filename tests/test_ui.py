@@ -344,3 +344,84 @@ def test_localWorkerCount(tmp_path):
             app[uiApp.JOBS].cancel(j["id"])
 
     run(ui, check)
+
+
+def test_configEditor(tmp_path, deployment):
+    import hashlib
+    import os
+    import subprocess
+
+    repo = deployment.parent
+    for args in [
+        ["init", "-q"],
+        ["config", "user.email", "test@example.org"],
+        ["config", "user.name", "test"],
+        ["add", "test_0.6.yaml"],
+        ["commit", "-q", "-m", "init"],
+    ]:
+        subprocess.run(["git", "-C", str(repo)] + args, check=True)
+    ui = _ui(tmp_path, deployment)
+    original = deployment.read_text()
+    base = hashlib.sha256(original.encode()).hexdigest()
+
+    async def check(client, app):
+        r = await client.get("/d/test_0.6/config/settings")
+        assert "leader_S1145792" in await r.text()
+        assert (await client.get("/d/test_0.6/config/other")).status == 404
+
+        r = await client.post(
+            "/d/test_0.6/config/settings",
+            data={"text": "a: [", "base": base, "action": "check"},
+        )
+        text = await r.text()
+        assert "not valid YAML" in text and "value='save'" not in text
+
+        new = original.rstrip("\n") + "\n# checked in the UI\n"
+        r = await client.post(
+            "/d/test_0.6/config/settings",
+            data={"text": new, "base": base, "action": "check"},
+        )
+        text = await r.text()
+        assert "+# checked in the UI" in text and "value='save'" in text
+
+        r = await client.post(
+            "/d/test_0.6/config/settings",
+            data={"text": new, "base": "0" * 64, "action": "save", "message": "x"},
+        )
+        assert "changed since you opened it" in await r.text()
+        assert deployment.read_text() == original
+
+        r = await client.post(
+            "/d/test_0.6/config/settings",
+            data={"text": new, "base": base, "action": "save", "message": "note"},
+            allow_redirects=False,
+        )
+        assert r.status == 303 and "committed" in r.headers["Location"]
+        assert deployment.read_text() == new
+
+        ki = repo / "test_0.6.knownIssues.yaml"
+        empty = hashlib.sha256(b"").hexdigest()
+        r = await client.post(
+            "/d/test_0.6/config/knownIssues",
+            data={"text": "- days: 2026\n", "base": empty, "action": "save"},
+        )
+        assert "YYYYMMDD" in await r.text() and not ki.exists()
+        r = await client.post(
+            "/d/test_0.6/config/knownIssues",
+            data={
+                "text": "- days: 20260110\n  reason: test\n",
+                "base": empty,
+                "action": "save",
+                "message": "accept",
+            },
+            allow_redirects=False,
+        )
+        assert r.status == 303 and ki.exists()
+
+    run(ui, check)
+    log = subprocess.run(
+        ["git", "-C", str(repo), "log", "--format=%s"], capture_output=True, text=True
+    ).stdout.split()
+    assert log[:2] == ["accept", "note"]
+    leftovers = [f for f in os.listdir(repo) if ".tmp" in f or ".check." in f]
+    assert leftovers == []

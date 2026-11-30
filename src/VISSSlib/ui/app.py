@@ -483,9 +483,16 @@ async def configView(request):
             kiText = f"<pre>{esc(f.read())}</pre>"
     body = (
         f"<h1><a href='/d/{quote(name)}'>{esc(name)}</a> settings</h1>"
-        f"<p class='muted'>{esc(path)}</p><h2>Validation</h2>{res}"
-        f"<h2>File</h2><pre>{esc(text)}</pre>"
-        f"<h2>Known issues</h2><p class='muted'>{esc(ki)}</p>{kiText}"
+        + (
+            f"<p><b>{esc(request.query['msg'])}</b></p>"
+            if request.query.get("msg")
+            else ""
+        )
+        + f"<p class='muted'>{esc(path)}</p><h2>Validation</h2>{res}"
+        f"<h2>File <a href='/d/{quote(name)}/config/settings'>edit</a></h2>"
+        f"<pre>{esc(text)}</pre>"
+        f"<h2>Known issues <a href='/d/{quote(name)}/config/knownIssues'>edit</a>"
+        f"</h2><p class='muted'>{esc(ki)}</p>{kiText}"
     )
     return page(request, f"{name} settings", body)
 
@@ -638,9 +645,10 @@ def createApp(uiSettings, extraConfigs=None):
             web.get("/logout", logout),
         ]
     )
-    from . import align, process
+    from . import align, configedit, process
 
     app.add_routes(align.routes())
+    app.add_routes(configedit.routes())
     app.add_routes(process.routes())
     return app
 

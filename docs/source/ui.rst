@@ -71,7 +71,11 @@ Day
     quicklooks of the day. Opening the page rescans that day.
 Settings
     The YAML file, its validation with :func:`VISSSlib.tools.readSettings`,
-    and the known issues.
+    and the known issues. Both files can be edited: *Check* validates the new
+    content and shows the changes as a diff; *Save* writes the file (no
+    backup copies) and commits it with the given message if the file is in a
+    git repository (e.g. VISSS_config). A save is refused if the file was
+    changed by someone else since it was opened.
 Camera alignment
     Pick a leader and a follower level0 file of a day (files that may still
     be recording are marked), run

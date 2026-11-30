@@ -931,6 +931,47 @@ def createMetaFrames1(fname0, camera, config, skipExisting=True, writeNc=True):
     return metaDat
 
 
+def _readStatusEvents(fname0status):
+    """
+    Read the status file of the acquisition software into an event dataset.
+
+    Parameters
+    ----------
+    fname0status : str
+        Status file name
+
+    Returns
+    -------
+    xarray.Dataset
+        Dataset with variable ``event`` (e.g. "start-cpp") along
+        ``file_starttime``
+    """
+    import pandas as pd
+
+    statusDat = pd.read_csv(
+        fname0status,
+        names=["file_starttime", "timestamp", "event", "user"],
+        index_col=0,
+    )
+    # remove broken indices, don't know why statusDat.dropna() does not work directly
+    statusDat = statusDat.loc[statusDat.index.dropna()]
+
+    # more robust than pd.to_datetime
+    statusDat.index = [np.datetime64(t) for t in statusDat.index]
+
+    # remove faulty data
+    statusDat = statusDat.iloc[~np.isnan(statusDat.index)]
+    statusDat["event"] = [
+        f"{e.lstrip()}-{u.lstrip()}" for e, u in zip(statusDat.event, statusDat.user)
+    ]
+    # pandas >= 3 uses its own "str" dtype, which xarray cannot merge with the
+    # numpy string/object event arrays of the per-file events -> cast to object
+    statusDat = statusDat["event"].astype(object)
+    statusDat = xr.Dataset({"event": xr.DataArray(statusDat)})
+    statusDat = statusDat.rename(dim_0="file_starttime")
+    return statusDat
+
+
 def getEvents(fnames0, config, fname0status=None):
     """
     Get event metadata for a given set of files.
@@ -1186,32 +1227,19 @@ def getEvents(fnames0, config, fname0status=None):
 
     # add status information
     if fname0status is not None:
-        statusDat = pd.read_csv(
-            fname0status,
-            names=["file_starttime", "timestamp", "event", "user"],
-            index_col=0,
-        )
-        # remove broken indices, don't know why statusDat.dropna() does not work directly
-        statusDat = statusDat.loc[statusDat.index.dropna()]
-
-        # more robust than pd.to_datetime
-        statusDat.index = [np.datetime64(t) for t in statusDat.index]
-
-        # remove faulty data
-        statusDat = statusDat.iloc[~np.isnan(statusDat.index)]
-        statusDat["event"] = [
-            f"{e.lstrip()}-{u.lstrip()}"
-            for e, u in zip(statusDat.event, statusDat.user)
-        ]
-        statusDat = statusDat["event"]
-        statusDat = xr.Dataset({"event": xr.DataArray(statusDat)})
-        statusDat = statusDat.rename(dim_0="file_starttime")
+        statusDat = _readStatusEvents(fname0status)
         try:
             metaDats = xr.merge(
                 (metaDats, statusDat), join="outer", compat="no_conflicts"
             )
 
-        except TypeError:
+        except TypeError as e:
+            nFileEvents = len(metaDats["event"])
+            if nFileEvents > 0:
+                log.warning(
+                    f"getEvents: merging status events from {fname0status} failed"
+                    f" ({e}); discarding {nFileEvents} per-file events"
+                )
             metaDats = statusDat
             nEvents = len(statusDat["event"])
             metaDats["capture_starttime"] = xr.DataArray(

@@ -57,9 +57,16 @@ class TestSelectAtMaxArea:
             {
                 "area": (dims, area),
                 "Dmax": (dims, area * 10),
-                "velocity": (("track_id", "track_step"), [[0, 1, 2], [3, 4, 5], [6, 7, 8]]),
+                "velocity": (
+                    ("track_id", "track_step"),
+                    [[0, 1, 2], [3, 4, 5], [6, 7, 8]],
+                ),
             },
-            coords={"track_id": [10, 11, 12], "camera": ["l", "f"], "track_step": [0, 1, 2]},
+            coords={
+                "track_id": [10, 11, 12],
+                "camera": ["l", "f"],
+                "track_step": [0, 1, 2],
+            },
         )
         res = _selectAtMaxArea(dat)
         np.testing.assert_array_equal(res.area.values[:2], [9, 7])
@@ -69,6 +76,13 @@ class TestSelectAtMaxArea:
         assert np.isnan(res.Dmax.values[2])
         assert np.isnan(res.velocity.values[2])
         assert set(res.dims) == {"track_id"}
+
+
+def _blurConfig(visssGen="visss", blurTable=None):
+    """Minimal config for _applyBlurThreshold (visssGen, level2.blurTable)."""
+    return types.SimpleNamespace(
+        visssGen=visssGen, level2=types.SimpleNamespace(blurTable=blurTable)
+    )
 
 
 class TestBlurThreshold:
@@ -103,7 +117,7 @@ class TestBlurThreshold:
 
     @pytest.mark.unit
     def test_applyBlurThreshold_keeps_sharp_particles(self):
-        config = types.SimpleNamespace(visssGen="visss")
+        config = _blurConfig()
         thresh = _blurThreshold("visss")
         # Dmax=10 -> threshold from the table; well above it is "sharp"
         level1dat = self._makeLevel1dat(
@@ -116,7 +130,7 @@ class TestBlurThreshold:
 
     @pytest.mark.unit
     def test_applyBlurThreshold_drops_blurry_particles(self):
-        config = types.SimpleNamespace(visssGen="visss")
+        config = _blurConfig()
         thresh = _blurThreshold("visss")
         level1dat = self._makeLevel1dat(
             dmax=[10, 10], blur=[thresh[10] - 100, thresh[10] + 100]
@@ -126,19 +140,17 @@ class TestBlurThreshold:
 
     @pytest.mark.unit
     def test_applyBlurThreshold_drops_oversized_particles(self):
-        config = types.SimpleNamespace(visssGen="visss")
+        config = _blurConfig()
         thresh = _blurThreshold("visss")
         # Dmax > 350 is dropped outright, regardless of blur
-        level1dat = self._makeLevel1dat(
-            dmax=[10, 400], blur=[thresh[10] + 100, 1e9]
-        )
+        level1dat = self._makeLevel1dat(dmax=[10, 400], blur=[thresh[10] + 100, 1e9])
         result = _applyBlurThreshold(level1dat, config, "dummy.nc")
         assert len(result.pair_id) == 1
         assert result.Dmax.item() == 10
 
     @pytest.mark.unit
     def test_applyBlurThreshold_returns_none_when_all_filtered(self):
-        config = types.SimpleNamespace(visssGen="visss")
+        config = _blurConfig()
         thresh = _blurThreshold("visss")
         level1dat = self._makeLevel1dat(dmax=[10], blur=[thresh[10] - 100])
         result = _applyBlurThreshold(level1dat, config, "dummy.nc")
@@ -374,9 +386,13 @@ class TestL2(object):
         )
         # other variables come from a single view, so cannot exceed the max
         assert (
-            dat.Dmax_mean.sel(cameratrack="maxArea")
-            <= dat.Dmax_mean.sel(cameratrack="max") * (1 + 1e-6)
-        ).where(dat.Dmax_mean.sel(cameratrack="max").notnull(), True).all()
+            (
+                dat.Dmax_mean.sel(cameratrack="maxArea")
+                <= dat.Dmax_mean.sel(cameratrack="max") * (1 + 1e-6)
+            )
+            .where(dat.Dmax_mean.sel(cameratrack="max").notnull(), True)
+            .all()
+        )
         assert dat.aspectRatio_mean.sel(cameratrack="maxArea").notnull().any()
         for var in [
             "D32",
@@ -535,7 +551,7 @@ class TestBlurScale:
 
     @pytest.mark.unit
     def test_applyBlurThreshold_blurScale_lowers_threshold(self):
-        config = types.SimpleNamespace(visssGen="visss")
+        config = _blurConfig()
         thresh = _blurThreshold("visss")
         # blur is 40% below the table: dropped as is, kept once the threshold is scaled by 0.5
         level1dat = xr.Dataset(
@@ -546,7 +562,9 @@ class TestBlurScale:
             coords={"pair_id": np.arange(1)},
         )
         assert _applyBlurThreshold(level1dat.copy(), config, "dummy.nc") is None
-        result = _applyBlurThreshold(level1dat.copy(), config, "dummy.nc", blurScale=0.5)
+        result = _applyBlurThreshold(
+            level1dat.copy(), config, "dummy.nc", blurScale=0.5
+        )
         assert result is not None and len(result.pair_id) == 1
 
     @pytest.mark.unit
@@ -571,7 +589,9 @@ class TestSunGlintFlag:
         time = pd.date_range("2025-04-25", periods=3, freq="1min")
         # seven flags as in files created before the sunGlint bit: highest bit unused
         old = np.packbits(
-            np.array([[0, 0, 0, 1, 0, 0, 0], [0, 0, 0, 0, 0, 0, 1], [0] * 7], dtype=bool),
+            np.array(
+                [[0, 0, 0, 1, 0, 0, 0], [0, 0, 0, 0, 0, 0, 1], [0] * 7], dtype=bool
+            ),
             axis=-1,
         ).squeeze()
         q = tools.unpackQualityFlags(xr.DataArray(old, coords=[time], dims=["time"]))

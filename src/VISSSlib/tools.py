@@ -44,7 +44,10 @@ def _allDoneParents(camera, config):
     # a deployment with processL1match: false but a stray
     # combinedRiming.processRetrieval: true would make allDone try (and
     # fail) to build level2track anyway.
-    if config.level1match.processL1match and config.level3.combinedRiming.processRetrieval:
+    if (
+        config.level1match.processL1match
+        and config.level3.combinedRiming.processRetrieval
+    ):
         parents += ["leader_level3combinedRiming"]
     return parents
 
@@ -371,6 +374,10 @@ DEFAULT_SETTINGS = {
         # treated as having a smaller observation volume. Tested for visss2 at Ny-Alesund
         # only; makes level2detect depend on level1detect of both cameras.
         "blurScaleFromOtherCamera": False,
+        # name of a deployment specific blur threshold table (blurTables.BLUR_TABLES)
+        # used by level2detect instead of the table of the VISSS generation, for
+        # camera pairs with a different image contrast. None: table of the generation
+        "blurTable": None,
         "correctForSmallOnes": False,
         "freq": "1min",
         "processL2detect": True,
@@ -399,10 +406,6 @@ DEFAULT_SETTINGS = {
         # Time steps with fewer than sunGlintMinParticles particles are not flagged.
         "sunGlintMargin": 20,
         "sunGlintMinParticles": 50,
-        # name of a deployment specific blur threshold table (blurTables.BLUR_TABLES)
-        # used by level2detect instead of the table of the VISSS generation, for
-        # camera pairs with a different image contrast. None: table of the generation
-        "blurTable": None,
         "sunGlintRatioThresh": 0.1,
         # pixels (level1's native unit -- this residual is computed
         # directly on level1-stage pixel data, before level2's SI/meter
@@ -470,9 +473,7 @@ def loopify_with_camera(func=None, *, endYesterday=True):
 
     def decorator(f):
         @wraps(f)
-        @log.catch(
-            reraise=True
-        )  # catches exceptions from the wrapped function
+        @log.catch(reraise=True)  # catches exceptions from the wrapped function
         def loopify_with_camera_(case, camera, settings, *args, **kwargs):
             config = readSettings(settings)
             if camera == "all":
@@ -538,9 +539,7 @@ def loopify(func=None, *, endYesterday=True):
 
     def decorator(f):
         @wraps(f)
-        @log.catch(
-            reraise=True
-        )  # catches exceptions from the wrapped function
+        @log.catch(reraise=True)  # catches exceptions from the wrapped function
         # catches exceptions from the wrapped function
         def loopify_(case, settings, *args, **kwargs):
             config = readSettings(settings)
@@ -661,11 +660,12 @@ def readSettings(fname):
         return config
     else:  # is already config
         return fname
-        
+
+
 def isBadPeriod(case, config, product=None):
     """
     Check if a case falls within a bad data period.
-    
+
     Parameters
     ----------
     case : str
@@ -691,7 +691,7 @@ def isBadPeriod(case, config, product=None):
                 ]
     product : str, optional
         Product level to check. If None, returns True if case is bad for any product.
-    
+
     Returns
     -------
     tuple(bool, str)
@@ -700,14 +700,16 @@ def isBadPeriod(case, config, product=None):
 
     config = readSettings(config)
 
-    if not hasattr(config, 'badData') or config.badData is None:
+    if not hasattr(config, "badData") or config.badData is None:
         return False, ""
-    
-    #files.FindFiles(case, camera.leader, config).datetime
-    case_dt =  datetime.datetime.strptime(
-        case.ljust(15, "0"), "%Y%m%d-%H%M%S"
-    ) if '-' in case else datetime.datetime.strptime(case, "%Y%m%d")
-    
+
+    # files.FindFiles(case, camera.leader, config).datetime
+    case_dt = (
+        datetime.datetime.strptime(case.ljust(15, "0"), "%Y%m%d-%H%M%S")
+        if "-" in case
+        else datetime.datetime.strptime(case, "%Y%m%d")
+    )
+
     for period in config.badData:
 
         if product in files.dailyLevels:
@@ -743,7 +745,7 @@ def isBadPeriod(case, config, product=None):
             or (product.split("_")[-1] in period.products)
         ):
             return True, period.reason
-    
+
     return False, ""
 
 
@@ -958,7 +960,7 @@ def getMode(a):
     ndarray
         Mode of the array.
     """
-    (_, idx, counts) = np.unique(a, return_index=True, return_counts=True)
+    _, idx, counts = np.unique(a, return_index=True, return_counts=True)
     index = idx[np.argmax(counts)]
     mode = a[index]
     return a
@@ -1141,6 +1143,7 @@ def open_mflevel1detect(
     dat.load()
     return dat
 
+
 def globList(fnames, search=None, replace=None):
     if isinstance(fnames, list):
         res = []
@@ -1151,7 +1154,6 @@ def globList(fnames, search=None, replace=None):
             fnames = fnames.replace(search, replace)
         res = sorted(filter(os.path.isfile, glob.glob(fnames)))
     return res
-
 
 
 def open_mflevel1match(fnamesExt, config, datVars="all"):
@@ -1345,8 +1347,10 @@ def removeBlockedBlowingData(dat1D, events, config, threshold=0.1):
     else:
         return dat1D
 
+
 def _aggregate(results):
     import pandas as pd
+
     if not results:
         return results
     first = results[0]
@@ -1371,6 +1375,7 @@ def _aggregate(results):
         return results  # ← always a list, even if len==1
     else:
         return results
+
 
 def estimateCaptureIdDiff(
     leaderFile,
@@ -1542,7 +1547,7 @@ def estimateCaptureIdDiffCore(
     print(f"using {nIdDiffs} of {len(points)}")
 
     if nIdDiffs > 0:
-        (vals, idx, counts) = np.unique(idDiffs, return_index=True, return_counts=True)
+        vals, idx, counts = np.unique(idDiffs, return_index=True, return_counts=True)
         idDiff = vals[np.argmax(counts)]
         ratioSame = np.sum(idDiffs == idDiff) / nIdDiffs
         print(
@@ -1646,10 +1651,14 @@ def cutFollowerToLeader(leader, follower, gracePeriod=1, dim="fpid"):
     nFollower = len(captureTimeValues)
     padFrames = 200
     lo = max(np.searchsorted(captureTimeValues, start, side="left") - padFrames, 0)
-    hi = min(np.searchsorted(captureTimeValues, end, side="right") + padFrames, nFollower)
+    hi = min(
+        np.searchsorted(captureTimeValues, end, side="right") + padFrames, nFollower
+    )
 
     candidate = follower.isel({dim: slice(lo, hi)})
-    mask = (candidate.capture_time.values >= start) & (candidate.capture_time.values <= end)
+    mask = (candidate.capture_time.values >= start) & (
+        candidate.capture_time.values <= end
+    )
     return candidate.isel({dim: mask})
 
 
@@ -2372,7 +2381,9 @@ def collectVersionAttrs(level, parentFiles):
 # reuses what's already being stat'd). Remove an entry once the fleet has
 # caught up.
 REPROCESS_AFTER = {
-    "level1track": datetime.datetime(2026, 11, 19, 12, 10, 0),  # fallback first-guess gate (lock-up fix) + finite big-M (1e6)
+    "level1track": datetime.datetime(
+        2026, 11, 19, 12, 10, 0
+    ),  # fallback first-guess gate (lock-up fix) + finite big-M (1e6)
     "level2detect": datetime.datetime(2026, 9, 2, 17, 0, 0),  # better QC
     "level2match": datetime.datetime(2026, 9, 2, 17, 0, 0),  # better QC
     "level2track": datetime.datetime(2026, 10, 7, 10, 50, 0),  # cameratrack="maxArea"
@@ -3069,9 +3080,9 @@ def to_netcdf2(dat, config, file, **kwargs):
     if os.path.isfile(file):
         tryRemovingFile(file)
 
-    #xarray bug
+    # xarray bug
     for var in list(dat.coords) + list(dat.data_vars):
-        if hasattr(dat[var].dtype, 'na_value'):
+        if hasattr(dat[var].dtype, "na_value"):
             dat[var] = dat[var].astype(object)
 
     tmpFile = f"{file}.{os.getpid()}.{uuid.uuid4().hex}.tmp.cdf"
@@ -3150,10 +3161,14 @@ def cart2pol(x, y):
     phi = np.arctan2(y, x)
     return (rho, phi)
 
+
 # Entfernt ANSI escape codes (Farben, Cursor-Steuerung etc.)
 ANSI_ESCAPE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
+
+
 def strip_ansi(text: str) -> str:
     return ANSI_ESCAPE.sub("", text)
+
 
 @taskqueue.queueable
 def runCommandInQueue(IN, stdout=subprocess.DEVNULL):
@@ -3309,7 +3324,9 @@ def _queueHasLeasableTask(tq):
     return False
 
 
-def worker1(queue, ww=0, status=None, waitTime=5, leaseSeconds=21600, maxIdleSeconds=60):
+def worker1(
+    queue, ww=0, status=None, waitTime=5, leaseSeconds=21600, maxIdleSeconds=60
+):
     """
     Worker function for processing queue items.
 
@@ -3551,8 +3568,13 @@ def _newestMtime(items):
 
 
 def checkForExisting(
-    ffOut, level0=None, events=None, parents=None, breakpointLevel=None,
-    fL=None, level=None,
+    ffOut,
+    level0=None,
+    events=None,
+    parents=None,
+    breakpointLevel=None,
+    fL=None,
+    level=None,
 ):
     """
     Check if file exists and is up-to-date including potential parents.
@@ -3618,7 +3640,9 @@ def checkForExisting(
             log.warning(f"file exists but older than event file, redoing {ffOut}")
             return False
     if fL is not None and level is not None:
-        parents = (parents or []) + resolveLevelParents(level, fL.camera, fL.case, fL.config)
+        parents = (parents or []) + resolveLevelParents(
+            level, fL.camera, fL.case, fL.config
+        )
     if parents is not None:
         if os.path.getmtime(ffOut) < _newestMtime(parents):
             log.warning(f"file exists but older than parents files, redoing {ffOut}")

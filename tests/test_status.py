@@ -1,0 +1,71 @@
+import os
+import shutil
+
+import pytest
+import VISSSlib
+from VISSSlib import status
+
+from helpers import get_test_data_path, readTestSettings
+
+
+def test_classify():
+    c = status.classify
+    assert c(1, 0, 0, 0, True) == "complete"
+    assert c(1, 0, 0, 0, False) == "outdated"
+    assert c(1, 0, 1, 0, True) == "broken"
+    assert c(1, 0, 0, 2, True) == "partial"
+    assert c(0, 0, 0, 1, True) == "missing"
+    assert c(0, 0, 0, 1, True, waiting=True) == "waiting"
+    assert c(0, 2, 0, 0, True) == "nodata"
+    assert c(0, 0, 0, 0, True) == "noinput"
+    assert c(0, 0, 1, 0, True, accepted="snow") == "accepted"
+    assert c(1, 0, 0, 0, True, accepted="snow") == "complete"
+
+
+@pytest.fixture
+def deployment(tmp_path):
+    readTestSettings("test_0.6/test_0.6.yaml")  # downloads data if missing
+    dst = tmp_path / "test_0.6"
+    shutil.copytree(f"{get_test_data_path()}/test_0.6", dst)
+    # make mtimes follow the processing order, copying scrambles them
+    config = VISSSlib.tools.readSettings(str(dst / "test_0.6.yaml"))
+    t0 = 1.7e9
+    for ii, level in enumerate(["level0txt", "level0"] + status.statusLevels(config)):
+        for camera in ["leader", "follower"]:
+            ff = VISSSlib.files.FindFiles("20260110", camera, config)
+            if level not in ff.fnamesPatternExt:
+                continue
+            for f in ff.listFilesExt(level):
+                os.utime(f, (t0 + ii * 10, t0 + ii * 10))
+    return dst
+
+
+def test_scan(deployment):
+    settings = str(deployment / "test_0.6.yaml")
+    config = VISSSlib.tools.readSettings(settings)
+    ffL = VISSSlib.files.FindFiles("20260110", "leader", config)
+    os.remove(ffL.listFiles("level1track")[0])
+    fMatch = ffL.listFiles("level1match")[0]
+    with open(fMatch + ".broken.txt", "w") as f:
+        f.write("command\nTraceback\nValueError: test failure\n")
+    with open(deployment / "test_0.6.knownIssues.yaml", "w") as f:
+        f.write("- days: 20260110\n  levels: [level2match]\n  reason: tested\n")
+
+    store = status.StatusStore(str(deployment / "status.sqlite"))
+    df = status.scan(settings, "20260109-20260110", store=store)
+    st = df.set_index(["day", "level", "camera"]).state
+
+    assert st["20260109", "level1detect", "leader"] == "noinput"
+    assert st["20260110", "level1detect", "leader"] == "complete"
+    assert st["20260110", "level1detect", "follower"] == "complete"
+    assert st["20260110", "level1track", "leader"] == "missing"
+    assert st["20260110", "level1match", "leader"] == "broken"
+    assert st["20260110", "level2match", "leader"] == "accepted"
+    row = df[(df.day == "20260110") & (df.level == "level1match")].iloc[0]
+    assert "ValueError: test failure" in row.reason
+
+    back = store.read("test_0.6", start="20260110")
+    assert len(back) == (df.day == "20260110").sum()
+    assert set(back.state) == set(df[df.day == "20260110"].state)
+    assert store.deployments().deployment.tolist() == ["test_0.6"]
+    assert "level1detect" in status.summary(df).index.get_level_values(0)

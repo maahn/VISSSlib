@@ -16,6 +16,7 @@ from . import (
     metadata,
     products,
     quicklooks,
+    status,
     tools,
     tracking,
 )
@@ -135,6 +136,18 @@ def main():
 
     elif cmd == "quicklooks.metaRotationYearlyQuicklook":
         quicklooks.metaRotationYearlyQuicklook(args.year, args.settings)
+
+    # Status
+    elif cmd == "status":
+        import pandas as pd
+
+        store = status.StatusStore(args.db) if args.db else None
+        levels = args.levels.split(",") if args.levels else None
+        df = status.scan(args.settings, args.case, levels=levels, store=store)
+        with pd.option_context("display.max_rows", None, "display.width", 200):
+            if args.details:
+                print(df.drop(columns=["newest"]).to_string(index=False))
+            print(status.summary(df))
 
     # Commissioning commands
     elif cmd == "commissioning.alignCameras":

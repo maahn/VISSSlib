@@ -3918,6 +3918,17 @@ For information about the commands, run
     p = subparsers.add_parser("matching.matchParticles", help="Match particles")
     _add_std_args(p, has_fname=True, has_case=False)
 
+    # Status
+    p = subparsers.add_parser(
+        "status", help="Processing status per day, level and camera"
+    )
+    _add_std_args(p, has_skip=False)
+    p.add_argument("--db", default=None, help="SQLite snapshot to update")
+    p.add_argument("--levels", default=None, help="Comma-separated levels")
+    p.add_argument(
+        "--details", action="store_true", help="Print one line per day/level/camera"
+    )
+
     # Commissioning commands
     p = subparsers.add_parser(
         "commissioning.alignCameras",

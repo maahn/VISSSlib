@@ -93,6 +93,7 @@ from . import (
     metadata,
     products,
     quicklooks,
+    status,
     tools,
     tracking,
 )

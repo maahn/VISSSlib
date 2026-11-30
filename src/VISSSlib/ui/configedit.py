@@ -117,34 +117,57 @@ def save(path, text, message):
 
 
 def _editPage(request, name, which, text, base, messages=None, diff=None, ok=None):
+    from . import theme
+
     esc = uiApp.esc
     path = _files(request, name)[which]
+    qn = quote(name)
+    title = "Edit settings" if which == "settings" else "Edit known issues"
     parts = [
-        f"<h1><a href='/d/{quote(name)}/config'>{esc(name)}</a> edit {which}</h1>",
-        f"<p class='muted'>{esc(path)}</p>",
+        uiApp.crumbs(
+            ("Overview", "/"),
+            (name, f"/d/{qn}"),
+            ("Settings", f"/d/{qn}/config"),
+            (title, None),
+        ),
+        f"<h1>{title}</h1><p class='muted'>{esc(path)}</p>",
     ]
     if messages:
-        parts.append(f"<pre>{esc(chr(10).join(messages))}</pre>")
-    if diff is not None:
         parts.append(
-            "<h2>Changes</h2><pre>" + (esc(diff) if diff else "no changes") + "</pre>"
+            f"<div class='notice{'' if ok else ' err'}'><pre class='wrap' style='margin:0;"
+            f"background:none;border:none;padding:0'>"
+            f"{esc(chr(10).join(messages))}</pre></div>"
         )
+    elif ok:
+        parts.append(uiApp.notice("Valid."))
     canSave = ok and diff
-    parts.append(
-        f"<form method='post' action='/d/{quote(name)}/config/{which}'>"
+    form = [
+        f"<form method='post' action='/d/{qn}/config/{which}'>"
         f"<input type='hidden' name='base' value='{esc(base)}'>"
-        f"<textarea name='text' rows='30' style='width:100%;font-family:monospace'>"
-        f"{esc(text)}</textarea>"
-        f"<p><button name='action' value='check'>Check and show changes</button> "
-        + (
-            "<input name='message' size='50' placeholder='commit message' "
-            "required> <button name='action' value='save'>Save</button>"
-            if canSave
-            else ""
+    ]
+    if diff is not None:
+        form.append(
+            "<div class='panel'><div class='row'><h2 style='margin:0'>Changes</h2>"
+            "</div>"
+            + (theme.diffHtml(diff) if diff else "<p class='muted'>No changes.</p>")
+            + (
+                "<div class='row' style='margin-top:10px'><input name='message' "
+                "placeholder='What changed? (commit message)' style='flex:1;"
+                "min-width:240px'><button class='primary' name='action' "
+                "value='save'>Save and commit</button></div>"
+                if canSave
+                else ""
+            )
+            + "</div>"
         )
-        + "</p></form>"
+    form.append(
+        f"<textarea class='code' name='text' rows='30'>{esc(text)}</textarea>"
+        "<div class='row' style='margin-top:10px'><button name='action' "
+        "value='check'>Check and show changes</button>"
+        f"<a class='btn' href='/d/{qn}/config'>Cancel</a></div></form>"
     )
-    return uiApp.page(request, f"{name} edit", "".join(parts))
+    parts.append("".join(form))
+    return uiApp.page(request, f"{name} edit", "".join(parts), extraHead=theme.EDITOR)
 
 
 def _which(request):
@@ -188,14 +211,17 @@ async def editSubmit(request):
     ok, messages = await asyncio.get_running_loop().run_in_executor(
         None, validate, which, path, text
     )
-    diff = "".join(
+    diff = "\n".join(
         difflib.unified_diff(
-            current.splitlines(True),
-            text.splitlines(True),
+            current.splitlines(),
+            text.splitlines(),
             fromfile=f"{os.path.basename(path)} (saved)",
             tofile=f"{os.path.basename(path)} (new)",
+            lineterm="",
         )
     )
+    if not diff and current != text:
+        diff = "(only the newline at the end of the file changes)"
     if data.get("action") == "save" and ok and diff:
         message = data.get("message", "").strip() or f"Update {os.path.basename(path)}"
         result = await asyncio.get_running_loop().run_in_executor(

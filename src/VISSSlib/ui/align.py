@@ -10,6 +10,7 @@ from aiohttp import web
 
 from .. import commissioning, files
 from . import app as uiApp
+from . import theme
 
 TIME_RE = re.compile(r"^[0-9]{8}-[0-9]{6}$")
 
@@ -98,49 +99,58 @@ async def alignForm(request):
     fDefault = _closest([t for t, _, _ in follower], lDefault) if lDefault else None
 
     esc = uiApp.esc
+    qn = quote(name)
     if leader and follower:
         form = (
-            f"<form method='post' action='/d/{quote(name)}/align'>"
-            f"<table><tr><td>Leader file</td><td><select name='leader'>"
-            f"{_options(leader, lDefault, newFileInt)}</select></td></tr>"
-            f"<tr><td>Follower file</td><td><select name='follower'>"
-            f"{_options(follower, fDefault, newFileInt)}</select></td></tr>"
-            f"<tr><td>min. matched particles</td><td><input name='minSamples4rot' "
-            f"size='5' placeholder='90'> <span class='muted'>lower for files with "
-            f"few particles</span></td></tr></table>"
-            f"<p><button>Check alignment</button></p></form>"
-            f"<p class='muted'>Runs level1detect for both files, estimates the "
-            f"rotation and matches the particles (a few minutes). The files must "
-            f"overlap in time and be complete.</p>"
+            f"<form method='post' action='/d/{qn}/align' class='panel'>"
+            "<h2 style='margin-top:0'>New check</h2><div class='grid'>"
+            "<label class='field'><span>Leader file</span><select name='leader'>"
+            f"{_options(leader, lDefault, newFileInt)}</select></label>"
+            "<label class='field'><span>Follower file</span><select name='follower'>"
+            f"{_options(follower, fDefault, newFileInt)}</select></label>"
+            "<label class='field'><span>Min. matched particles</span>"
+            "<input name='minSamples4rot' placeholder='90' style='width:110px'>"
+            "</label></div><p class='muted'>Runs level1detect for both files, "
+            "estimates the rotation and matches the particles (a few minutes). The "
+            "files must overlap in time and be complete; lower the minimum for "
+            "files with few particles.</p>"
+            "<button class='primary'>Check alignment</button></form>"
         )
     else:
         form = (
-            f"<p class='err'>No level0 files of "
-            f"{'leader' if not leader else 'follower'} on {esc(day)}.</p>"
+            "<div class='notice err'>No level0 files of "
+            f"{'leader' if not leader else 'follower'} on {esc(day)}.</div>"
         )
 
     runs = []
     for lt, rep in _previousRuns(config):
         first = rep.get("moves", [""])[0] if rep.get("moves") else ""
         runs.append(
-            f"<tr><td><a href='/d/{quote(name)}/align/{lt}'>{lt}</a></td>"
-            f"<td>{esc(rep.get('followerTime'))}</td><td>{esc(first)}</td></tr>"
+            f"<tr><td><a href='/d/{qn}/align/{lt}'><b>{lt}</b></a></td>"
+            f"<td>{esc(rep.get('followerTime'))}</td>"
+            f"<td class='muted'>{esc(first)}</td></tr>"
         )
     active = request.app[uiApp.JOBS].active(deployment=name, kind="align")
     activeHtml = "".join(
-        f"<p>Running: <a href='/jobs/{j['id']}'>{esc(j['name'])}</a></p>"
+        f"<div class='notice'>Running: <a href='/jobs/{j['id']}'>"
+        f"{esc(j['name'])}</a></div>"
         for j in active
     )
     body = (
-        f"<h1><a href='/d/{quote(name)}'>{esc(name)}</a> camera alignment</h1>"
-        f"<form method='get'>Day <input name='day' value='{esc(day)}' size='9'> "
-        f"<button>Show files</button></form>{activeHtml}{form}"
-        f"<h2>Previous checks</h2>"
+        uiApp.crumbs(("Overview", "/"), (name, f"/d/{qn}"), ("Camera alignment", None))
+        + "<h1>Camera alignment</h1>"
+        "<p class='muted'>Puts the sharp plane of each camera in the middle of the "
+        "other camera's field of view and the cameras at the same height.</p>"
+        f"<form method='get' class='row' style='margin-bottom:14px'>"
+        f"<label class='field'><span>Day</span><input name='day' value='{esc(day)}' "
+        "style='width:120px'></label><button style='align-self:flex-end'>Show "
+        f"files</button></form>{activeHtml}{form}"
+        "<h2>Previous checks</h2>"
         + (
-            "<table><tr><th>leader file</th><th>follower file</th><th>first move"
-            f"</th></tr>{''.join(runs)}</table>"
+            "<div class='table'><table><tr><th>leader file</th><th>follower file"
+            f"</th><th>first move</th></tr>{''.join(runs)}</table></div>"
             if runs
-            else "<p class='muted'>none</p>"
+            else "<div class='panel muted'>No checks yet.</div>"
         )
     )
     return uiApp.page(request, f"{name} alignment", body)
@@ -202,40 +212,68 @@ async def alignResult(request):
     if rep is None:
         raise web.HTTPNotFound(text="no alignment result for this file")
 
-    def cls(m):
-        return "err" if ("NO CLEAR PEAK" in m or "no peak" in m) else ""
-
-    moves = "".join(f"<li class='{cls(m)}'>{esc(m)}</li>" for m in rep["moves"])
-    rows = []
-    for key, label in [
-        ("leaderSharpPlane", "leader sharp plane (y)"),
-        ("followerSharpPlane", "follower sharp plane (x)"),
-    ]:
-        r = rep[key]
-        rows.append(
-            f"<tr><td>{label}</td><td>{esc(r['offset'])} px</td>"
-            f"<td>{esc(r['offset_mm'])} ± {esc(r['offset_err_mm'])} mm</td>"
-            f"<td>{esc(r['contrast'])}</td>"
-            f"<td>{'yes' if r['clear'] else 'no'}</td><td>{r['nParticles']}</td></tr>"
-        )
+    qn = quote(name)
     v, rot = rep["vertical"], rep["rotation"]
+
+    def moveCard(title, r, other, axis):
+        off, err = r["offset_mm"], r["offset_err_mm"]
+        if off is None:
+            return (
+                f"<div class='card'><div class='card-title'>{title}</div>"
+                f"<p class='err'>No sharp plane found.</p></div>"
+            )
+        direction = "toward" if off > 0 else "away from"
+        state = "complete" if r["clear"] else "broken"
+        label = (
+            "clear peak"
+            if r["clear"]
+            else ("peak at the edge" if r["atEdge"] else "no clear peak")
+        )
+        return (
+            f"<div class='card'><div class='card-title'>{title} "
+            f"{theme.badge(state, label)}</div>"
+            f"<div style='font-size:30px;font-weight:700;margin:8px 0 2px'>"
+            f"{abs(off):.1f} <span style='font-size:16px' class='muted'>± "
+            f"{f'{err:.1f}' if err is not None else '?'} mm</span></div>"
+            f"<div>sideways along {axis}, {direction} the {other}'s side</div>"
+            f"<div class='muted' style='font-size:13px;margin-top:6px'>offset "
+            f"{r['offset']:+.0f} px · contrast {r['contrast']:.2f} · "
+            f"{r['nParticles']} particles</div></div>"
+        )
+
+    vdir = "down" if v["Ofz"] < 0 else "up"
+    cards = (
+        moveCard("Move follower", rep["leaderSharpPlane"], "leader", "y")
+        + moveCard("Move leader", rep["followerSharpPlane"], "follower", "x")
+        + "<div class='card'><div class='card-title'>Height of follower</div>"
+        f"<div style='font-size:30px;font-weight:700;margin:8px 0 2px'>"
+        f"{abs(v['Ofz_mm'] or 0):.1f} <span style='font-size:16px' class='muted'>"
+        f"mm</span></div><div>move {vdir}</div><div class='muted' "
+        f"style='font-size:13px;margin-top:6px'>Ofz {v['Ofz']:+.0f} px · vertical "
+        f"overlap {v['overlap']:.0%} · roll {rot['roll_deg']:+.2f}° · pitch "
+        f"{rot['pitch_deg']:+.2f}°</div></div>"
+    )
     body = (
-        f"<h1><a href='/d/{quote(name)}/align'>{esc(name)}</a> alignment "
-        f"{esc(lt)}</h1>"
-        f"<p class='muted'>leader file {esc(lt)}, follower file "
-        f"{esc(rep['followerTime'])}</p>"
-        f"<h2>Moves</h2><ol>{moves}</ol>"
-        f"<p class='muted'>Sideways moves: positive = toward the other camera's "
-        f"side. Check the signs once with a known move.</p>"
-        f"<table><tr><th></th><th>offset</th><th></th><th>contrast</th>"
-        f"<th>clear</th><th>particles</th></tr>{''.join(rows)}</table>"
-        f"<p>Ofz {esc(v['Ofz'])} px = {esc(v['Ofz_mm'])} mm, vertical overlap "
-        f"{v['overlap']:.0%}; roll {esc(rot['roll_deg'])}°, pitch "
-        f"{esc(rot['pitch_deg'])}°</p>"
-        f"<img class='ql' src='/d/{quote(name)}/align/{lt}/plot'>"
-        f"<p><a href='/d/{quote(name)}/align?day={_today(config)}'>"
-        f"<button>Re-check after moving</button></a></p>"
-        f"<h2>Rotation for the settings file</h2>"
+        uiApp.crumbs(
+            ("Overview", "/"),
+            (name, f"/d/{qn}"),
+            ("Camera alignment", f"/d/{qn}/align"),
+            (lt, None),
+        )
+        + f"<h1>Alignment {esc(lt[:4])}-{esc(lt[4:6])}-{esc(lt[6:8])} "
+        f"{esc(lt[9:11])}:{esc(lt[11:13])}</h1>"
+        f"<p class='muted'>Leader file {esc(lt)}, follower file "
+        f"{esc(rep['followerTime'])}. Check the directions once with a known "
+        "move.</p>"
+        f"<div class='cards' style='margin-bottom:16px'>{cards}</div>"
+        f"<div class='row' style='margin-bottom:16px'><a class='btn primary' "
+        f"href='/d/{qn}/align?day={_today(config)}'>Re-check after moving</a></div>"
+        f"<div class='panel'><img class='ql' style='margin:0' "
+        f"src='/d/{qn}/align/{lt}/plot'></div>"
+        "<details><summary>Move instructions as text</summary><ol>"
+        + "".join(f"<li>{esc(m)}</li>" for m in rep["moves"])
+        + "</ol></details>"
+        "<h2>Rotation for the settings file</h2>"
         f"<pre>{esc(yaml.safe_dump({'rotate': rep['rotate']}))}</pre>"
     )
     return uiApp.page(request, f"{name} alignment", body)

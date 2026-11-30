@@ -64,10 +64,10 @@ def test_pages(tmp_path, deployment):
     async def check(client, app):
         r = await client.get("/")
         text = await r.text()
-        assert r.status == 200 and "test_0.6" in text and "last scan" in text
+        assert r.status == 200 and "test_0.6" in text and "Last scan" in text
         r = await client.get("/d/test_0.6?month=202601")
         text = await r.text()
-        assert r.status == 200 and "2026-01-10" in text and "level1detect" in text
+        assert r.status == 200 and "20260110" in text and "level1detect" in text
         r = await client.get("/d/test_0.6/day/20260110")
         text = await r.text()
         assert r.status == 200 and "level1detect_V1.2" in text
@@ -243,7 +243,7 @@ def test_reprocessFromUI(tmp_path, deployment):
         text = await r.text()
         assert "value='level2track' checked" in text
         assert "value='level1track'>" in text
-        assert "metaRotation (local, serial)" in text
+        assert "metaRotation · local, serial" in text
         r = await client.post(
             "/d/test_0.6/reprocess", data={"start": "2026011", "levels": "x"}
         )
@@ -304,7 +304,7 @@ def test_queueLeftovers(tmp_path):
 
     async def check(client, app):
         r = await client.get("/queues")
-        assert "Remove 1 leftover entries" in await r.text()
+        assert "1 leftover entries" in await r.text()
         r = await client.post("/queues/reprocess/stuck", allow_redirects=False)
         assert r.status == 303
         assert reprocess.queueDepth(queue) == 2

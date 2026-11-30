@@ -81,40 +81,56 @@ async def reprocessForm(request):
     if not selected:
         selected = set(reprocess.ALL_LEVELS) & set(levels)
     boxes = "".join(
-        f"<label style='display:inline-block;min-width:190px'>"
-        f"<input type='checkbox' name='levels' value='{l}'"
-        f"{' checked' if l in selected else ''}> {l}"
-        f"{' (local, serial)' if l in reprocess.SERIAL_LEVELS else ''}</label>"
+        f"<label class='pick'><input type='checkbox' name='levels' value='{l}'"
+        f"{' checked' if l in selected else ''}><span>{l}"
+        f"{' · local, serial' if l in reprocess.SERIAL_LEVELS else ''}</span></label>"
         for l in levels
     )
     queue = _queue(request)
     busy = _activeOnQueue(request, queue)
     busyHtml = "".join(
-        f"<p class='err'>A reprocess job is already using the queue: "
+        f"<div class='notice err'>A reprocess job is already using the queue: "
         f"<a href='/jobs/{j['id']}'>{_esc(j['name'])}</a>. Wait until it is "
-        f"done.</p>"
+        f"done.</div>"
         for j in busy
     )
     where = (
         "SLURM workers" if ui["mode"] == "slurm" else "local workers on this computer"
     )
+    qn = quote(name)
+
+    def switch(n, label):
+        return (
+            f"<label class='switch'><input type='checkbox' name='{n}'><i></i>"
+            f"{label}</label>"
+        )
+
     body = (
-        f"<h1><a href='/d/{quote(name)}'>{_esc(name)}</a> reprocess</h1>{busyHtml}"
-        f"<form method='post' action='/d/{quote(name)}/reprocess'>"
-        f"<p>Days <input name='start' value='{_esc(start)}' size='9' "
-        f"placeholder='YYYYMMDD'> to <input name='end' value='{_esc(end)}' "
-        f"size='9' placeholder='YYYYMMDD'></p>"
-        f"<p>Levels, processed one after the other:<br>{boxes}</p>"
-        f"<p><label><input type='checkbox' name='force'> redo existing files "
-        f"(otherwise only missing and out-of-date files)</label><br>"
-        f"<label><input type='checkbox' name='withParents'> also missing parent "
-        f"levels</label><br>"
-        f"<label><input type='checkbox' name='dryRun'> dry run (only count)"
-        f"</label></p>"
-        f"<p><button>Start</button></p></form>"
-        f"<p class='muted'>Commands go to the queue <code>{_esc(queue)}</code> and "
-        f"are processed by {ui['workers']} {where}. metaRotation always runs on "
-        f"this computer, day after day.</p>"
+        uiApp.crumbs(("Overview", "/"), (name, f"/d/{qn}"), ("Reprocess", None))
+        + f"<h1>Reprocess</h1>{busyHtml}"
+        f"<form method='post' action='/d/{qn}/reprocess'>"
+        "<div class='panel'><h2 style='margin-top:0'>Days</h2><div class='row'>"
+        f"<label class='field'><span>From</span><input name='start' "
+        f"value='{_esc(start)}' placeholder='YYYYMMDD' style='width:130px'></label>"
+        f"<label class='field'><span>To</span><input name='end' value='{_esc(end)}'"
+        f" placeholder='YYYYMMDD' style='width:130px'></label></div></div>"
+        "<div class='panel'><h2 style='margin-top:0'>Levels</h2><p class='muted'>"
+        "Processed one after the other, in this order.</p>"
+        f"<div class='picks'>{boxes}</div></div>"
+        "<div class='panel'><h2 style='margin-top:0'>Options</h2><div class='stack'>"
+        + switch(
+            "force",
+            "Redo existing files (otherwise only missing and " "out-of-date files)",
+        )
+        + "<br>"
+        + switch("withParents", "Also missing parent levels")
+        + "<br>"
+        + switch("dryRun", "Dry run: only count the commands")
+        + "</div></div>"
+        "<div class='row'><button class='primary'>Start</button>"
+        f"<span class='muted'>Queue <code>{_esc(queue)}</code>, {ui['workers']} "
+        f"{where}; metaRotation runs on this computer, day after day.</span></div>"
+        "</form>"
     )
     return uiApp.page(request, f"{name} reprocess", body)
 
@@ -198,45 +214,60 @@ def _workerCount(ui, queue):
 
 async def queues(request):
     ui = request.app[uiApp.UI]
-    rows = []
+    cards = []
     for qname, queue in ui["queues"].items():
         os.makedirs(os.path.join(queue, "queue"), exist_ok=True)
         stuck = reprocess.stuckTasks(queue)
         busy = _activeOnQueue(request, queue)
         stopped = os.path.exists(os.path.join(queue, "STOP"))
-        jobLinks = " ".join("<a href='/jobs/%s'>job</a>" % j["id"] for j in busy)
+        stats = [
+            ("tasks", reprocess.queueDepth(queue)),
+            ("leased", reprocess.leasedCount(queue)),
+            ("in progress", reprocess.processingCount(queue)),
+            ("workers", _workerCount(ui, queue)),
+        ]
+        statHtml = "".join(
+            f"<div><div style='font-size:26px;font-weight:700'>{v}</div>"
+            f"<div class='muted' style='font-size:12px'>{k}</div></div>"
+            for k, v in stats
+        )
+        extra = []
+        if stopped:
+            extra.append(uiApp.badge("broken", "paused (STOP)"))
+        for j in busy:
+            extra.append(
+                f"<a href='/jobs/{j['id']}'>{uiApp.badge('waiting', 'job')}</a>"
+            )
         stuckHtml = ""
         if stuck:
             stuckHtml = (
-                f"<form method='post' action='/queues/{qname}/stuck' onsubmit="
-                f"\"return confirm('Remove {len(stuck)} leftover entries?')\">"
-                f"<button>Remove {len(stuck)} leftover entries</button></form>"
+                f"<div class='notice err' style='margin-top:12px'>{len(stuck)} "
+                "leftover entries (leased, output already there, no worker on "
+                f"them). <form class='inline' method='post' "
+                f"action='/queues/{qname}/stuck' onsubmit=\"return confirm("
+                f"'Remove {len(stuck)} leftover entries?')\"><button "
+                "class='small danger'>Remove</button></form></div>"
             )
-        rows.append(
-            f"<tr><td><b>{_esc(qname)}</b><br><span class='muted'>{_esc(queue)}"
-            f"</span></td><td>{reprocess.queueDepth(queue)}</td>"
-            f"<td>{reprocess.leasedCount(queue)}</td>"
-            f"<td>{reprocess.processingCount(queue)}</td>"
-            f"<td>{_workerCount(ui, queue)}</td>"
-            f"<td>{len(stuck)} {stuckHtml}</td>"
-            f"<td>{jobLinks}</td>"
-            f"<td><form method='post' action='/queues/{qname}/workers'>"
-            f"<input name='n' size='2' value='{ui['workers']}'> "
-            f"<button>Start workers</button></form> "
+        cards.append(
+            f"<div class='card'><div class='card-title'>{_esc(qname)} "
+            f"{' '.join(extra)}</div><div class='meta'><code>{_esc(queue)}</code>"
+            f"</div><div class='row' style='gap:28px;margin:6px 0 4px'>{statHtml}"
+            f"</div>{stuckHtml}<div class='row' style='margin-top:14px'>"
+            f"<form class='row' style='gap:6px' method='post' "
+            f"action='/queues/{qname}/workers'><input name='n' type='number' min='1'"
+            f" max='50' value='{ui['workers']}' style='width:70px'>"
+            f"<button class='small'>Start workers</button></form>"
             f"<form class='inline' method='post' action='/queues/{qname}/stop'>"
-            f"<button>{'Resume' if stopped else 'Pause'}</button></form></td></tr>"
+            f"<button class='small'>{'Resume' if stopped else 'Pause'}</button>"
+            f"</form></div></div>"
         )
     where = "SLURM jobs" if ui["mode"] == "slurm" else "local processes"
     body = (
-        "<h1>Queues and workers</h1>"
-        "<table><tr><th>queue</th><th>tasks</th><th>leased</th><th>processing"
-        "</th><th>workers</th><th>leftover</th><th>jobs</th><th></th></tr>"
-        f"{''.join(rows)}</table>"
+        "<h1>Queues</h1>"
         f"<p class='muted'>Workers run as {where}. <i>Start workers</i> starts "
-        "workers until that many run for the queue. <i>Leftover</i>: leased "
-        "entries whose output already exists and that no worker processes "
-        "(e.g. after a worker died); they block the drain until the lease ends."
-        "</p>"
+        "workers until that many run for the queue; <i>Pause</i> lets them finish "
+        "their task and stop leasing new ones.</p>"
+        f"<div class='cards'>{''.join(cards)}</div>"
     )
     return uiApp.page(request, "Queues", body)
 
@@ -319,7 +350,7 @@ def dayButtons(name, day, config):
     qlButton = (
         f"<form class='inline' method='post' action='/d/{quote(name)}/quicklooks'>"
         f"<input type='hidden' name='case' value='{day}'>"
-        f"<button>Redraw quicklooks</button></form>"
+        f"<button class='small'>Redraw quicklooks</button></form>"
     )
     return links, qlButton
 

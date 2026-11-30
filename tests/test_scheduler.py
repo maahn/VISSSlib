@@ -204,10 +204,35 @@ def test_schedulePage(ui):
             r = await client.get("/schedule")
             text = await r.text()
             assert r.status == 200 and "dry run" in text and "test_0.6" in text
-            r = await client.post("/schedule", data={"text": "maxWorkers: -3\n"})
+            r = await client.post("/schedule/yaml", data={"text": "maxWorkers: -3\n"})
             assert "Not saved" in await r.text()
-            r = await client.post("/schedule", data={"text": "maxWorkers: 4\n"})
+            r = await client.post("/schedule/yaml", data={"text": "maxWorkers: 4\n"})
             assert scheduler.loadSchedule(ui)["maxWorkers"] == 4
+            form = {
+                "dryRun": "on",
+                "passTimes": "18:00, 02:30",
+                "lookback": "20",
+                "passGraceHours": "6",
+                "maxWorkers": "3",
+                "checkEvery": "30",
+                "startDelay": "10",
+                "realtimeDays": "2",
+                "windowStart": "19:00",
+                "windowEnd": "06:00",
+                "day": "mon",
+                "spoolDir": "",
+                "dep:test_0.6": "on",
+                "lookback:test_0.6": "7",
+            }
+            r = await client.post("/schedule", data=form)
+            assert "Settings saved" in await r.text()
+            s = scheduler.loadSchedule(ui)
+            assert s["passTimes"] == ["18:00", "02:30"] and s["maxWorkers"] == 3
+            assert s["window"] == {"start": "19:00", "end": "06:00", "days": ["mon"]}
+            assert s["allow"] == ["test_0.6"] and s["paused"] is False
+            assert s["deployments"] == {"test_0.6": {"lookback": 7}}
+            r = await client.post("/schedule", data=dict(form, maxWorkers="x"))
+            assert "Not saved" in await r.text()
             await client.post("/schedule/pause")
             assert scheduler.loadSchedule(ui)["paused"] is True
             r = await client.post("/schedule/tick")

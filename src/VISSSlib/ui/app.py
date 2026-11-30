@@ -3,7 +3,6 @@
 import asyncio
 import calendar as cal
 import datetime
-import html
 import os
 import re
 from urllib.parse import quote, urlparse
@@ -23,68 +22,34 @@ JOBS = web.AppKey("jobs", object)
 DAY_RE = re.compile(r"^[0-9]{8}$")
 MONTH_RE = re.compile(r"^[0-9]{6}$")
 
-STATE_COLORS = {
-    "complete": ("#2e7d32", "#fff"),
-    "noinput": ("#d9d9d9", "#333"),
-    "nodata": ("#9fb3bf", "#111"),
-    "waiting": ("#64b5f6", "#111"),
-    "accepted": ("#ba68c8", "#fff"),
-    "outdated": ("#fdd835", "#111"),
-    "partial": ("#fb8c00", "#111"),
-    "missing": ("#e57373", "#111"),
-    "broken": ("#8e0000", "#fff"),
-    None: ("transparent", "#888"),
+from .theme import STATE_COLORS, badge, esc  # noqa: E402,F401 - used by pages
+from . import theme  # noqa: E402
+
+JOB_STATE_BADGES = {
+    "done": "complete",
+    "failed": "broken",
+    "running": "waiting",
+    "queued": "noinput",
+    "lost": "missing",
+    "cancelled": "nodata",
 }
 
-CSS = """
-:root { --bg:#fafafa; --fg:#1b1b1b; --muted:#666; --card:#fff; --line:#ddd;
-        --accent:#1565c0; }
-@media (prefers-color-scheme: dark) {
-  :root { --bg:#161616; --fg:#e8e8e8; --muted:#9a9a9a; --card:#222; --line:#3a3a3a;
-          --accent:#64b5f6; } }
-* { box-sizing: border-box; }
-body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg);
-       color:var(--fg); }
-header { display:flex; gap:16px; align-items:center; padding:10px 16px;
-         border-bottom:1px solid var(--line); flex-wrap:wrap; }
-header .mode { font-size:12px; padding:2px 8px; border-radius:10px;
-               border:1px solid var(--line); color:var(--muted); }
-main { padding:16px; max-width:1400px; }
-a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
-h1 { font-size:20px; margin:0 0 12px; } h2 { font-size:16px; margin:20px 0 8px; }
-.cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr));
-         gap:12px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:8px;
-        padding:12px; }
-.muted { color:var(--muted); }
-table { border-collapse:collapse; }
-td, th { padding:3px 6px; border-bottom:1px solid var(--line); text-align:left;
-         vertical-align:top; }
-.cal td, .cal th { padding:0; border:none; }
-.cal th.lvl { writing-mode:vertical-rl; transform:rotate(180deg); font-weight:normal;
-              font-size:11px; padding:4px 1px; white-space:nowrap; }
-.cal td.day { padding:0 8px 0 0; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.cal a.cell { display:block; width:18px; height:16px; margin:1px;
-              border:1px solid var(--line); border-radius:2px; }
-.badge { display:inline-block; padding:1px 6px; border-radius:8px; font-size:12px; }
-.legend span { margin-right:6px; }
-pre { background:var(--card); border:1px solid var(--line); padding:8px;
-      overflow:auto; max-height:70vh; font-size:12px; }
-button, input, select { font:inherit; }
-form.inline { display:inline; }
-.scroll { overflow-x:auto; }
-img.ql { max-width:100%; border:1px solid var(--line); margin:4px 0 12px; }
-.err { color:#c62828; }
-"""
+
+def jobBadge(state):
+    return badge(JOB_STATE_BADGES.get(state), state)
 
 
-def esc(x):
-    return html.escape("" if x is None else str(x))
+def crumbs(*items):
+    """Breadcrumbs from (label, href) pairs; the last may have href None."""
+    parts = [
+        f"<a href='{href}'>{esc(label)}</a>" if href else esc(label)
+        for label, href in items
+    ]
+    return f"<div class='crumbs'>{' / '.join(parts)}</div>"
 
 
-def badge(state):
-    bg, fg = STATE_COLORS.get(state, STATE_COLORS[None])
-    return f'<span class="badge" style="background:{bg};color:{fg}">{esc(state)}</span>'
+def notice(msg, err=False):
+    return f"<div class='notice{' err' if err else ''}'>{esc(msg)}</div>" if msg else ""
 
 
 def fmtTime(ts):
@@ -130,22 +95,9 @@ def recentRange(config, nDays):
     return start, end
 
 
-def page(request, title, body):
+def page(request, title, body, extraHead=""):
     ui = request.app[UI]
-    nav = (
-        '<a href="/">Overview</a> <a href="/jobs">Jobs</a> <a href="/queues">Queues</a>'
-        ' <a href="/schedule">Schedule</a>'
-    )
-    if ui["auth"]:
-        nav += ' <a href="/logout">Log out</a>'
-    text = (
-        f"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-        f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
-        f"<title>{esc(title)} - VISSS</title><style>{CSS}</style></head><body>"
-        f"<header><b>VISSS processing</b> {nav}"
-        f"<span class='mode'>{esc(ui['mode'])} mode</span></header>"
-        f"<main>{body}</main></body></html>"
-    )
+    text = theme.frame(request.path, title, body, ui["mode"], ui["auth"], extraHead)
     return web.Response(text=text, content_type="text/html")
 
 
@@ -179,8 +131,16 @@ def submitStatusJob(request, name, case):
 
 def legend():
     return (
-        "<p class='legend'>" + "".join(badge(s) + " " for s in status.STATES) + "</p>"
+        "<div class='legend'>" + "".join(badge(st) for st in status.STATES) + "</div>"
     )
+
+
+def worstState(states):
+    """Most severe of several states (None if empty)."""
+    states = [st for st in states if st in status.STATES]
+    if not states:
+        return None
+    return max(states, key=status.STATES.index)
 
 
 # --------------------------------------------------------------------------
@@ -189,69 +149,105 @@ def legend():
 
 
 async def overview(request):
+    from .. import scheduler
+    from . import schedule as scheduleUi
+
     ui = request.app[UI]
     deps = request.app[DEPLOYMENTS]
     store = request.app[STORE]
     scanned = store.deployments().set_index("deployment")
     cards = []
     for name in deps.paths():
+        qn = quote(name)
         try:
             config = deps.config(name)
         except Exception as e:  # noqa: BLE001 - show broken configs
             cards.append(
-                f"<div class='card'><b>{esc(name)}</b><p class='err'>"
-                f"cannot read settings: {esc(e)}</p></div>"
+                f"<div class='card'><div class='card-title'>{esc(name)}</div>"
+                f"<p class='err'>cannot read settings: {esc(e)}</p></div>"
             )
             continue
+        live = str(config.end) == "today"
         start, end = recentRange(config, ui["statusDays"])
         case = f"{start:%Y%m%d}-{end:%Y%m%d}"
         df = store.read(name, start=f"{start:%Y%m%d}", end=f"{end:%Y%m%d}")
-        info = []
-        if name in scanned.index:
-            info.append(f"last scan {fmtTime(scanned.loc[name, 'scanned'])}")
-        else:
-            info.append("not scanned yet")
-        if len(df) > 0:
+
+        # one cell per day: the worst state of all levels
+        byDay = df.groupby("day").state.apply(list).to_dict() if len(df) else {}
+        cells = []
+        d = start
+        while d <= end:
+            day = f"{d:%Y%m%d}"
+            st = worstState(byDay.get(day, []))
+            bg = STATE_COLORS[st][0] if st else "var(--surface2)"
+            cells.append(
+                f"<a href='/d/{qn}/day/{day}' style='background:{bg}' "
+                f"title='{d:%Y-%m-%d}: {st or 'not scanned'}'></a>"
+            )
+            d += datetime.timedelta(days=1)
+
+        kv = []
+        kv.append(
+            (
+                "Last scan",
+                (
+                    fmtTime(scanned.loc[name, "scanned"])
+                    if name in scanned.index
+                    else "never"
+                ),
+            )
+        )
+        if len(df):
             counts = df.state.value_counts()
             probs = [
-                f"{badge(s)} {counts[s]}" for s in status.PROBLEM_STATES if s in counts
+                f"{badge(st)} {counts[st]}"
+                for st in status.PROBLEM_STATES
+                if st in counts
             ]
-            info.append(
-                f"last {ui['statusDays']} days: "
-                + (" ".join(probs) if probs else badge("complete") + " no problems")
-            )
+            kv.append(("Problems", " ".join(probs) or badge("complete", "none")))
             for lvl in ["level1detect", "allDone"]:
-                d = df[(df.level == lvl) & (df.camera == "leader")]
-                d = d[d.state == "complete"]
-                if len(d):
-                    info.append(f"{lvl} complete until {d.day.max()}")
-        from . import schedule as scheduleUi
-        from .. import scheduler
-
+                dd = df[(df.level == lvl) & (df.camera == "leader")]
+                dd = dd[dd.state == "complete"]
+                if len(dd):
+                    last = dd.day.max()
+                    kv.append(
+                        (lvl, f"complete until {last[:4]}-{last[4:6]}-{last[6:]}")
+                    )
         lastPass = scheduler.lastPassResult(ui, name)
         if lastPass is not None:
-            info.append(esc(scheduleUi.passSummary(lastPass)))
+            kv.append(("Last pass", esc(scheduleUi.passSummary(lastPass, short=True))))
         active = request.app[JOBS].active(deployment=name)
         if active:
-            info.append(f"{len(active)} job(s) running")
-        live = " (live)" if str(config.end) == "today" else ""
+            kv.append(("Jobs", f"<a href='/jobs'>{len(active)} running</a>"))
+        kvHtml = "".join(f"<dt>{esc(k)}</dt><dd>{v}</dd>" for k, v in kv)
         cards.append(
-            f"<div class='card'><b><a href='/d/{quote(name)}'>{esc(name)}</a></b>"
-            f"<div class='muted'>{esc(config.get('name', ''))}, "
-            f"{esc(config.start)} – {esc(config.end)}{live}</div>"
-            + "".join(f"<div>{i}</div>" for i in info)
-            + f"<div><a href='/d/{quote(name)}/align'>Camera alignment</a></div>"
-            + f"<form class='inline' method='post' action='/d/{quote(name)}/refresh'>"
+            f"<div class='card'><div class='card-title'>"
+            f"<span class='dot{'' if live else ' off'}' title="
+            f"'{'live' if live else 'ended'}'></span>"
+            f"<a href='/d/{qn}'>{esc(name)}</a></div>"
+            f"<div class='meta'>{esc(config.get('name', ''))} · "
+            f"{esc(config.start)} – {esc('live' if live else config.end)}</div>"
+            f"<div class='strip' title='last {ui['statusDays']} days'>"
+            f"{''.join(cells)}</div><dl class='kv'>{kvHtml}</dl>"
+            f"<div class='row' style='margin-top:14px'>"
+            f"<a class='btn small' href='/d/{qn}'>Calendar</a>"
+            f"<a class='btn small' href='/d/{qn}/align'>Camera alignment</a>"
+            f"<form class='inline' method='post' action='/d/{qn}/refresh'>"
             f"<input type='hidden' name='case' value='{case}'>"
-            f"<button>Refresh status (last {ui['statusDays']} days)</button></form>"
-            f"</div>"
+            f"<button class='small'>Refresh status</button></form></div></div>"
         )
     if not cards:
         cards.append(
-            "<p>No deployments found. Set <code>configs</code> in the UI "
-            "settings or start with <code>--config settings.yaml</code>.</p>"
+            "<div class='panel'>No deployments found. Set <code>configs</code> in "
+            "the UI settings or start with <code>--config settings.yaml</code>."
+            "</div>"
         )
-    body = f"<h1>Overview</h1><div class='cards'>{''.join(cards)}</div>"
+    body = (
+        "<h1>Deployments</h1>"
+        f"<p class='muted'>Status of the last {ui['statusDays']} days per "
+        "deployment; each bar is one day (worst state of all levels).</p>"
+        f"{legend()}<div class='cards'>{''.join(cards)}</div>"
+    )
     return page(request, "Overview", body)
 
 
@@ -301,6 +297,7 @@ async def calendarView(request):
         f"<th class='lvl'>{esc(l)} {'L' if c == 'leader' else 'F'}</th>"
         for l, c in cols
     )
+    qn = quote(name)
     rows = []
     d = first
     while d <= last:
@@ -309,39 +306,41 @@ async def calendarView(request):
         for l, c in cols:
             r = cells.get((day, l, c))
             st = r.state if r is not None else None
-            bg, _ = STATE_COLORS.get(st, STATE_COLORS[None])
+            bg = STATE_COLORS[st][0] if st else "var(--surface2)"
             tip = f"{l} {c}: {st or 'not scanned'}"
             if r is not None and r.reason:
                 tip += f" - {r.reason[:300]}"
             tds.append(
                 f"<td><a class='cell' style='background:{bg}' title='{esc(tip)}' "
-                f"href='/d/{quote(name)}/day/{day}'></a></td>"
+                f"href='/d/{qn}/day/{day}'></a></td>"
             )
+        we = " we" if d.weekday() >= 5 else ""
         rows.append(
-            f"<tr><td class='day'><a href='/d/{quote(name)}/day/{day}'>"
-            f"{d:%Y-%m-%d %a}</a></td>{''.join(tds)}</tr>"
+            f"<tr><td class='day{we}'><a href='/d/{qn}/day/{day}'>"
+            f"{d:%a %d}</a></td>{''.join(tds)}</tr>"
         )
         d += datetime.timedelta(days=1)
 
-    nav = (
-        f"<a href='?month={_shiftMonth(month, -1)}'>&larr; previous</a> "
-        f"<b>{month[:4]}-{month[4:]}</b> "
-        f"<a href='?month={_shiftMonth(month, 1)}'>next &rarr;</a>"
-    )
+    monthName = datetime.date(int(month[:4]), int(month[4:]), 1).strftime("%B %Y")
     case = f"{first:%Y%m%d}-{last:%Y%m%d}"
     body = (
-        f"<h1>{esc(name)}</h1>"
-        f"<p><a href='/d/{quote(name)}/config'>Settings</a> · "
-        f"<a href='/d/{quote(name)}/align'>Camera alignment</a> · "
-        f"<a href='/d/{quote(name)}/reprocess?start={first:%Y%m%d}&end={last:%Y%m%d}'>"
-        f"Reprocess</a></p>"
-        f"<p>{nav} "
-        f"<form class='inline' method='post' action='/d/{quote(name)}/refresh'>"
+        crumbs(("Overview", "/"), (name, None)) + f"<h1>{esc(name)}</h1>"
+        f"<div class='row' style='margin-bottom:14px'>"
+        f"<a class='btn small' href='?month={_shiftMonth(month, -1)}'>&larr;</a>"
+        f"<b style='min-width:130px;text-align:center'>{monthName}</b>"
+        f"<a class='btn small' href='?month={_shiftMonth(month, 1)}'>&rarr;</a>"
+        f"<form class='inline' method='post' action='/d/{qn}/refresh'>"
         f"<input type='hidden' name='case' value='{case}'>"
-        f"<button>Refresh status of this month</button></form></p>"
+        f"<button class='small primary'>Refresh status</button></form>"
+        f"<span class='spacer' style='flex:1'></span>"
+        f"<a class='btn small' href='/d/{qn}/reprocess?start={first:%Y%m%d}"
+        f"&end={last:%Y%m%d}'>Reprocess</a>"
+        f"<a class='btn small' href='/d/{qn}/align'>Camera alignment</a>"
+        f"<a class='btn small' href='/d/{qn}/config'>Settings</a></div>"
         f"{legend()}"
-        f"<div class='scroll'><table class='cal'><tr><th></th>{head}</tr>"
-        f"{''.join(rows)}</table></div>"
+        f"<div class='panel' style='overflow-x:auto;display:inline-block;"
+        f"max-width:100%'><table class='cal'><tr><th></th>"
+        f"{head}</tr>{''.join(rows)}</table></div>"
     )
     return page(request, name, body)
 
@@ -389,6 +388,7 @@ async def dayView(request):
     from . import process
 
     rpLinks, qlButton = process.dayButtons(name, day, config)
+    qn = quote(name)
     trs = []
     for r in rows:
         fl = fileLists.get((r["level"], r["camera"]), [])
@@ -400,36 +400,52 @@ async def dayView(request):
                 + "</pre></details>"
             )
         trs.append(
-            f"<tr><td>{esc(r['level'])}</td><td>{esc(r['camera'])}</td>"
+            f"<tr><td><b>{esc(r['level'])}</b></td><td>{esc(r['camera'])}</td>"
             f"<td>{badge(r['state'])}</td><td>{r['nReal']}</td>"
             f"<td>{r['nNoData']}</td><td>{r['nBroken']}</td>"
-            f"<td>{r['nMissing']}</td><td>{fmtTime(r['newest'])}</td>"
+            f"<td>{r['nMissing']}</td><td class='muted'>{fmtTime(r['newest'])}</td>"
             f"<td>{esc(r['reason'])}{details}</td>"
-            f"<td><a href='{esc(rpLinks[r['level']])}' title='reprocess this "
-            f"level and its children'>reprocess</a></td></tr>"
+            f"<td><a class='btn small' href='{esc(rpLinks[r['level']])}' "
+            f"title='reprocess this level and its children'>Reprocess</a></td></tr>"
         )
     qls = []
     for level, camera, path in quicklooks:
-        url = f"/d/{quote(name)}/ql/{day}/{quote(level)}/{camera}"
+        url = f"/d/{qn}/ql/{day}/{quote(level)}/{camera}"
         if path.endswith(".html"):
-            qls.append(f"<p><a href='{url}'>{esc(level)} {camera} (html)</a></p>")
+            qls.append(
+                f"<div class='card'><div class='card-title'>{esc(level)} "
+                f"<span class='muted'>{camera}</span></div>"
+                f"<a class='btn small' href='{url}'>Open animation</a></div>"
+            )
         else:
             qls.append(
-                f"<h3>{esc(level)} {camera}</h3>"
-                f"<a href='{url}'><img class='ql' loading='lazy' src='{url}'></a>"
+                f"<div class='card'><div class='card-title'>{esc(level)} "
+                f"<span class='muted'>{camera}</span></div>"
+                f"<a href='{url}'><img class='ql' loading='lazy' src='{url}'></a></div>"
             )
     d = datetime.datetime.strptime(day, "%Y%m%d")
     prev = (d - datetime.timedelta(days=1)).strftime("%Y%m%d")
     nxt = (d + datetime.timedelta(days=1)).strftime("%Y%m%d")
     body = (
-        f"<h1><a href='/d/{quote(name)}?month={day[:6]}'>{esc(name)}</a> "
-        f"{d:%Y-%m-%d}</h1>"
-        f"<p><a href='{prev}'>&larr; {prev}</a> <a href='{nxt}'>{nxt} &rarr;</a></p>"
-        f"<div class='scroll'><table><tr><th>level</th><th>camera</th>"
+        crumbs(
+            ("Overview", "/"),
+            (name, f"/d/{qn}?month={day[:6]}"),
+            (f"{d:%B %Y}", f"/d/{qn}?month={day[:6]}"),
+        )
+        + f"<h1>{d:%A, %d %B %Y}</h1>"
+        f"<div class='row' style='margin-bottom:14px'>"
+        f"<a class='btn small' href='{prev}'>&larr; {prev}</a>"
+        f"<a class='btn small' href='{nxt}'>{nxt} &rarr;</a>{qlButton}</div>"
+        f"<div class='table'><table><tr><th>level</th><th>camera</th>"
         f"<th>state</th><th>files</th><th>nodata</th><th>broken</th>"
         f"<th>missing</th><th>newest</th><th>details</th><th></th></tr>"
-        f"{''.join(trs)}</table></div><h2>Quicklooks {qlButton}</h2>"
-        + ("".join(qls) or "<p class='muted'>none</p>")
+        f"{''.join(trs)}</table></div><h2>Quicklooks</h2>"
+        + (
+            f"<div class='cards' style='grid-template-columns:repeat(auto-fill,"
+            f"minmax(420px,1fr))'>{''.join(qls)}</div>"
+            if qls
+            else "<p class='muted'>No quicklooks for this day.</p>"
+        )
     )
     return page(request, f"{name} {day}", body)
 
@@ -454,7 +470,10 @@ async def quicklook(request):
 def _validate(path):
     """Read a settings file and collect warnings and errors."""
     messages = []
-    sink = log.add(lambda m: messages.append(str(m).strip()), level="WARNING")
+    sink = log.add(
+        lambda m: messages.append(f"{m.record['level'].name}: {m.record['message']}"),
+        level="WARNING",
+    )
     try:
         tools.readSettings(path)
         ok = True
@@ -474,32 +493,27 @@ async def configView(request):
     ok, messages = await asyncio.get_running_loop().run_in_executor(
         None, _validate, path
     )
-    res = (
-        "<p>"
-        + badge("complete" if ok else "broken")
-        + " "
-        + ("valid" if ok else "invalid")
-        + "</p>"
-    )
+    res = badge("complete", "valid") if ok else badge("broken", "invalid")
     if messages:
-        res += "<pre>" + esc("\n".join(messages)) + "</pre>"
+        res += "<pre class='wrap'>" + esc("\n".join(messages)) + "</pre>"
     ki = status.knownIssuesFile(tools.DictNoDefault({"filename": path}))
-    kiText = "<p class='muted'>no knownIssues file</p>"
+    kiText = "<p class='muted'>No known issues yet.</p>"
     if ki and os.path.isfile(ki):
         with open(ki) as f:
             kiText = f"<pre>{esc(f.read())}</pre>"
+    qn = quote(name)
     body = (
-        f"<h1><a href='/d/{quote(name)}'>{esc(name)}</a> settings</h1>"
-        + (
-            f"<p><b>{esc(request.query['msg'])}</b></p>"
-            if request.query.get("msg")
-            else ""
-        )
-        + f"<p class='muted'>{esc(path)}</p><h2>Validation</h2>{res}"
-        f"<h2>File <a href='/d/{quote(name)}/config/settings'>edit</a></h2>"
-        f"<pre>{esc(text)}</pre>"
-        f"<h2>Known issues <a href='/d/{quote(name)}/config/knownIssues'>edit</a>"
-        f"</h2><p class='muted'>{esc(ki)}</p>{kiText}"
+        crumbs(("Overview", "/"), (name, f"/d/{qn}"), ("Settings", None))
+        + "<h1>Settings</h1>"
+        + notice(request.query.get("msg"))
+        + f"<div class='panel'><div class='row'><h2 style='margin:0'>{esc(name)}.yaml"
+        f"</h2>{res}<span style='flex:1'></span><a class='btn small primary' "
+        f"href='/d/{qn}/config/settings'>Edit</a></div>"
+        f"<p class='muted'>{esc(path)}</p><pre>{esc(text)}</pre></div>"
+        f"<div class='panel'><div class='row'><h2 style='margin:0'>Known issues</h2>"
+        f"<span style='flex:1'></span><a class='btn small' "
+        f"href='/d/{qn}/config/knownIssues'>Edit</a></div>"
+        f"<p class='muted'>{esc(ki)}</p>{kiText}</div>"
     )
     return page(request, f"{name} settings", body)
 
@@ -507,14 +521,18 @@ async def configView(request):
 async def jobList(request):
     jl = request.app[JOBS].list()
     trs = "".join(
-        f"<tr><td><a href='/jobs/{j['id']}'>{j['id']}</a></td>"
-        f"<td>{esc(j['name'])}</td><td>{esc(j['executor'])}</td>"
-        f"<td>{esc(j['state'])}</td></tr>"
+        f"<tr><td>{jobBadge(j['state'])}</td>"
+        f"<td><a href='/jobs/{j['id']}'>{esc(j['name'])}</a></td>"
+        f"<td class='muted'>{esc(j.get('kind') or '')}</td>"
+        f"<td class='muted'>{esc(j['executor'])}</td>"
+        f"<td class='muted'>{esc(j['created'].replace('T', ' '))}</td></tr>"
         for j in jl
     )
-    body = (
-        "<h1>Jobs</h1><table><tr><th>id</th><th>job</th><th>runs on</th>"
-        f"<th>state</th></tr>{trs}</table>"
+    body = "<h1>Jobs</h1>" + (
+        "<div class='table'><table><tr><th>state</th><th>job</th><th>kind</th>"
+        f"<th>runs on</th><th>started</th></tr>{trs}</table></div>"
+        if jl
+        else "<div class='panel muted'>No jobs yet.</div>"
     )
     return page(request, "Jobs", body)
 
@@ -526,33 +544,39 @@ async def jobView(request):
     except (KeyError, FileNotFoundError):
         raise web.HTTPNotFound()
     final = job["state"] in jobs.FINAL
-    cancel = ""
+    buttons = []
+    if job.get("link") and job["state"] == "done":
+        buttons.append(
+            f"<a class='btn primary' href='{esc(job['link'])}'>Show result</a>"
+        )
+    if job.get("deployment"):
+        buttons.append(
+            f"<a class='btn' href='/d/{quote(job['deployment'])}'>"
+            f"{esc(job['deployment'])}</a>"
+        )
     if not final:
         warn = " This runs scancel." if job["executor"] == "slurm" else ""
-        cancel = (
+        buttons.append(
             f"<form class='inline' method='post' action='/jobs/{job['id']}/cancel' "
             f"onsubmit=\"return confirm('Stop this job?{warn}')\">"
-            f"<button>Stop</button></form>"
+            f"<button class='danger'>Stop</button></form>"
         )
     body = (
-        f"<h1>Job {esc(job['name'])}</h1>"
-        f"<p>{esc(job['state'])} on {esc(job['executor'])}"
-        f" (handle {esc(job['handle'])}), started {esc(job['created'])} {cancel}</p>"
-        f"<p class='muted'><code>{esc(' '.join(job['argv']))}</code></p>"
-        + (
-            f"<p><a href='{esc(job['link'])}'><b>Show result</b></a></p>"
-            if job.get("link") and job["state"] == "done"
-            else ""
-        )
-        + f"<pre id='log'>{esc(jm.tail(job['id']))}</pre>"
+        crumbs(("Jobs", "/jobs"), (job["id"], None)) + f"<h1>{esc(job['name'])}</h1>"
+        f"<div class='panel'><dl class='kv'>"
+        f"<dt>State</dt><dd>{jobBadge(job['state'])}"
+        f"{' <span class=muted>(updates every 5 s)</span>' if not final else ''}</dd>"
+        f"<dt>Runs on</dt><dd>{esc(job['executor'])} "
+        f"<span class='muted'>({esc(job['handle'])})</span></dd>"
+        f"<dt>Started</dt><dd>{esc(job['created'].replace('T', ' '))}</dd>"
+        f"<dt>Command</dt><dd><code>{esc(' '.join(job['argv']))}</code></dd></dl>"
+        f"<div class='row' style='margin-top:12px'>{''.join(buttons)}</div></div>"
+        f"<h2>Log</h2><pre class='log' id='log'>{esc(jm.tail(job['id']))}</pre>"
+        "<script>const l=document.getElementById('log');l.scrollTop=l.scrollHeight;"
+        "</script>"
     )
     if not final:
         body += "<script>setTimeout(()=>location.reload(),5000)</script>"
-    if job.get("deployment"):
-        body += (
-            f"<p><a href='/d/{quote(job['deployment'])}'>back to "
-            f"{esc(job['deployment'])}</a></p>"
-        )
     return page(request, "Job", body)
 
 
@@ -569,10 +593,13 @@ async def loginForm(request, error=""):
     if not os.path.isfile(os.path.join(ui["stateDir"], "ui_password")):
         error = "No password set. Run: python -m VISSSlib ui --set-password"
     body = (
-        "<h1>Log in</h1>"
+        "<div class='card' style='max-width:360px;margin:12vh auto'>"
+        "<div class='card-title' style='margin-bottom:12px'>Log in</div>"
         + (f"<p class='err'>{esc(error)}</p>" if error else "")
-        + "<form method='post' action='/login'><input type='password' "
-        "name='password' autofocus> <button>Log in</button></form>"
+        + "<form method='post' action='/login' class='stack'><input type='password' "
+        "name='password' placeholder='Password' autofocus style='width:100%'>"
+        "<button class='primary' style='width:100%;justify-content:center'>Log in"
+        "</button></form></div>"
     )
     return page(request, "Log in", body)
 

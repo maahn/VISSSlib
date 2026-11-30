@@ -6,6 +6,7 @@ from loguru import logger as log
 
 from . import (
     av,
+    commissioning,
     detection,
     distributions,
     files,
@@ -134,6 +135,18 @@ def main():
 
     elif cmd == "quicklooks.metaRotationYearlyQuicklook":
         quicklooks.metaRotationYearlyQuicklook(args.year, args.settings)
+
+    # Commissioning commands
+    elif cmd == "commissioning.alignCameras":
+        report = commissioning.alignCameras(
+            args.settings,
+            args.leader_time,
+            args.follower_time,
+            outDir=args.out_dir,
+            skipExisting=args.skip_existing,
+        )
+        print("\n".join(report["moves"]))
+        print(f"report: {report['files']['report']}")
 
     # Tracking commands
     elif cmd == "tracking.trackParticles":

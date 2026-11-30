@@ -23,9 +23,7 @@ def test_estimateExposureDelay():
 
 def test_estimateExposureDelay_flat():
     with pytest.raises(ValueError):
-        VISSSlib.commissioning.estimateExposureDelay(
-            [10, 20, 30, 40], [10, 10, 10, 10]
-        )
+        VISSSlib.commissioning.estimateExposureDelay([10, 20, 30, 40], [10, 10, 10, 10])
 
 
 def test_analyzeExposureScan(tmp_path):
@@ -37,3 +35,112 @@ def test_analyzeExposureScan(tmp_path):
         files[e] = str(fn)
     res = VISSSlib.commissioning.analyzeExposureScan(files)
     assert res["delay"] == pytest.approx(50.0, abs=6)
+
+
+def _syntheticSharpPlane(peak, width=1280, n=40000, contrast=0.5, seed=0):
+    """Particles with a lognormal blur whose upper tail rises near ``peak``."""
+    rng = np.random.default_rng(seed)
+    pos = rng.uniform(0, width, n)
+    gain = 1 + contrast * np.exp(-((pos - peak) ** 2) / (2 * (width / 8) ** 2))
+    blur = rng.lognormal(7, 1, n) * gain
+    return pos, blur
+
+
+@pytest.mark.parametrize("peak", [400, 640, 900])
+def test_sharpPlaneOffset(peak):
+    pos, blur = _syntheticSharpPlane(peak)
+    res = VISSSlib.commissioning.sharpPlaneOffset(pos, blur, 1280, nBoot=30)
+    assert res["clear"]
+    assert res["offset"] == pytest.approx(peak - 640, abs=40)
+    assert 0 < res["offset_err"] < 40
+
+
+def test_sharpPlaneOffset_flat():
+    for seed in range(3):
+        pos, blur = _syntheticSharpPlane(640, contrast=0.0, seed=seed)
+        res = VISSSlib.commissioning.sharpPlaneOffset(pos, blur, 1280, nBoot=30)
+        assert not res["clear"]
+
+
+def test_sharpPlaneOffset_edge():
+    pos, blur = _syntheticSharpPlane(-200, contrast=1.0)
+    res = VISSSlib.commissioning.sharpPlaneOffset(pos, blur, 1280, nBoot=0)
+    assert not res["clear"]
+    assert res["atEdge"] or res["offset"] < -500
+
+
+def test_alignmentReport(tmp_path):
+    import addict
+    import xarray as xr
+
+    width, height = 1280, 1024
+    posY, blurL = _syntheticSharpPlane(864, seed=1)  # leader plane +224 px
+    posX, blurF = _syntheticSharpPlane(608, seed=2)  # follower plane -32 px
+    n = len(posY)
+    pos = np.stack([posX, posY, np.zeros(n), np.zeros(n)])
+    dat = xr.Dataset(
+        {
+            "position3D_centroid": (("dim3D", "pair_id"), pos),
+            "blur": (("camera", "pair_id"), np.stack([blurL, blurF])),
+        },
+        coords={
+            "dim3D": ["x", "y", "z", "z_rotated"],
+            "camera": ["L", "F"],
+        },
+    )
+    config = addict.Dict(
+        leader="L",
+        follower="F",
+        frame_width=width,
+        frame_height=height,
+        calibration={"slope": 0.017},
+    )
+    rot = {"camera_phi": 7.5, "camera_theta": -13.8, "camera_Ofz": -232.0}
+    rep = VISSSlib.commissioning.alignmentReport(dat, rot, config, nBoot=10)
+    assert rep["leaderSharpPlane"]["offset"] == pytest.approx(224, abs=40)
+    assert rep["followerSharpPlane"]["offset"] == pytest.approx(-32, abs=40)
+    assert rep["leaderSharpPlane"]["offset_mm"] == pytest.approx(
+        rep["leaderSharpPlane"]["offset"] / 17, rel=1e-6
+    )
+    assert "follower sideways (y axis)" in rep["moves"][0]
+    assert "toward the leader's side" in rep["moves"][0]
+    assert "leader sideways (x axis)" in rep["moves"][1]
+    assert "away from the follower's side" in rep["moves"][1]
+    assert "move follower down" in rep["moves"][2]
+    assert rep["vertical"]["overlap"] == pytest.approx(1 - 232 / 1024)
+    VISSSlib.commissioning.plotAlignment(
+        rep, config, fname=tmp_path / "a.png", matchedDat=dat
+    )
+    assert (tmp_path / "a.png").exists()
+    out = VISSSlib.commissioning._reportForYaml(rep, "a", "b")
+    import yaml
+
+    yaml.safe_dump(out)
+
+
+def test_alignCameras(tmp_path):
+    import shutil
+
+    from helpers import get_test_data_path, readTestSettings
+
+    readTestSettings("test_0.6/test_0.6.yaml")  # downloads data if missing
+    src = f"{get_test_data_path()}/test_0.6"
+    dst = tmp_path / "test_0.6"
+    shutil.copytree(f"{src}/rawdata", dst / "rawdata")
+    shutil.copy(f"{src}/test_0.6.yaml", dst)
+    res = VISSSlib.commissioning.alignCameras(
+        str(dst / "test_0.6.yaml"),
+        "20260110-083000",
+        "20260110-083000",
+        outDir=str(tmp_path / "out"),
+        seedKwargs=dict(minSamples4rot=10),
+        nBoot=20,
+    )
+    rot = res["rotate"]["20260110-083000"]["transformation"]
+    assert rot["camera_Ofz"] == pytest.approx(-20.3, abs=1)
+    for key in ["leaderSharpPlane", "followerSharpPlane"]:
+        assert res[key]["clear"]
+        assert abs(res[key]["offset"]) < 80
+    assert len(res["moves"]) == 3
+    for f in ["plot", "report", "match"]:
+        assert (tmp_path / "out" / res["files"][f].split("/")[-1]).exists()

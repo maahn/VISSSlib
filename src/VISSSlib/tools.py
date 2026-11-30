@@ -650,7 +650,7 @@ def readSettings(fname):
 
         config["filename"] = fname
         config["basename"] = os.path.basename(fname)
-        config["dirname"] = os.path.dirname(fname)
+        config["dirname"] = os.path.dirname(os.path.abspath(fname))
 
         config["instruments"] = [config.leader, config.follower]
         # check for relative paths (with respect to the yaml file and make them absolute
@@ -3917,6 +3917,18 @@ For information about the commands, run
 
     p = subparsers.add_parser("matching.matchParticles", help="Match particles")
     _add_std_args(p, has_fname=True, has_case=False)
+
+    # Commissioning commands
+    p = subparsers.add_parser(
+        "commissioning.alignCameras",
+        help="Check camera alignment from one leader and one follower file",
+    )
+    _add_std_args(p, has_case=False)
+    p.add_argument("leader_time", help="Start of the leader file, YYYYMMDD-HHMMSS")
+    p.add_argument(
+        "follower_time", help="Start of the follower file, YYYYMMDD-HHMMSS"
+    )
+    p.add_argument("--out-dir", default=None, help="Output directory")
 
     # Tracking commands
     p = subparsers.add_parser("tracking.trackParticles", help="Track particles")

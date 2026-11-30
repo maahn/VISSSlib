@@ -57,6 +57,7 @@ setuptools.setup(
         "pytest",
         "loguru",
     ],
+    extras_require={"ui": ["aiohttp"]},
     setup_requires=["setuptools_scm"],
 )
 # "opencv-python" -> conda version is not recongnized

@@ -1,0 +1,107 @@
+"""Settings of the UI (not of a deployment), read from a YAML file."""
+
+import copy
+import fnmatch
+import glob
+import os
+import sys
+
+DEFAULTS = {
+    # "local": jobs run as local processes; "slurm": jobs are sent to sbatch
+    "mode": "local",
+    # state (job records, logs, status snapshot, login); keep on a local disk
+    "stateDir": "~/.local/state/visss",
+    "host": "127.0.0.1",
+    "port": 8094,
+    # shared password login; set it with python -m VISSSlib ui --set-password
+    "auth": False,
+    # deployment settings files or glob patterns
+    "configs": [],
+    # file name patterns to leave out
+    "exclude": ["*_sphereCalibration_*", "*_vTEST*", "*.knownIssues.yaml"],
+    # interpreter for jobs; default: the one running the UI
+    "python": None,
+    # days scanned by "refresh status"
+    "statusDays": 30,
+    # nice value for local jobs
+    "localNice": 10,
+    "slurm": {
+        "partition": None,
+        "cpusPerTask": 1,
+        "nice": None,
+        "timeLimit": None,
+        "extraArgs": [],
+    },
+}
+
+
+def load(path=None, **overrides):
+    """
+    Read UI settings.
+
+    Parameters
+    ----------
+    path : str, optional
+        YAML file; values not given there keep their defaults.
+    **overrides
+        Values that replace those of the file (e.g. from the command line);
+        None values are ignored.
+
+    Returns
+    -------
+    dict
+    """
+    import yaml
+
+    s = copy.deepcopy(DEFAULTS)
+    if path is not None:
+        with open(path) as f:
+            user = yaml.safe_load(f) or {}
+        unknown = set(user) - set(DEFAULTS)
+        if unknown:
+            raise ValueError(f"unknown UI settings: {sorted(unknown)}")
+        slurm = user.pop("slurm", None) or {}
+        s.update(user)
+        s["slurm"].update(slurm)
+        s["_file"] = os.path.abspath(path)
+    for k, v in overrides.items():
+        if v is not None:
+            s[k] = v
+    if s["mode"] not in ["local", "slurm"]:
+        raise ValueError(f"mode must be local or slurm, not {s['mode']}")
+    if isinstance(s["configs"], str):
+        s["configs"] = [s["configs"]]
+    stateDir = os.path.expanduser(s["stateDir"])
+    if not os.path.isabs(stateDir) and "_file" in s:
+        stateDir = os.path.join(os.path.dirname(s["_file"]), stateDir)
+    s["stateDir"] = os.path.abspath(stateDir)
+    if s["python"] is None:
+        s["python"] = sys.executable
+    return s
+
+
+def findConfigs(uiSettings):
+    """
+    Deployment settings files named by ``configs``.
+
+    Returns
+    -------
+    dict
+        Deployment name (file name without extension) -> absolute path.
+    """
+    out = {}
+    base = os.path.dirname(uiSettings.get("_file", os.getcwd()))
+    for pattern in uiSettings["configs"]:
+        pattern = os.path.expanduser(pattern)
+        if not os.path.isabs(pattern):
+            pattern = os.path.join(base, pattern)
+        for f in sorted(glob.glob(pattern)):
+            if os.path.abspath(f) == uiSettings.get("_file"):
+                continue
+            name = os.path.basename(f)
+            if any(fnmatch.fnmatch(name, ex) for ex in uiSettings["exclude"]):
+                continue
+            if not name.endswith((".yaml", ".yml")):
+                continue
+            out[os.path.splitext(name)[0]] = os.path.abspath(f)
+    return out

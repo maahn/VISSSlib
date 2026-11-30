@@ -137,6 +137,12 @@ def main():
     elif cmd == "quicklooks.metaRotationYearlyQuicklook":
         quicklooks.metaRotationYearlyQuicklook(args.year, args.settings)
 
+    # Web UI
+    elif cmd == "ui":
+        from .ui import app
+
+        app.main(args)
+
     # Status
     elif cmd == "status":
         import pandas as pd

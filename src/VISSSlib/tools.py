@@ -3918,6 +3918,21 @@ For information about the commands, run
     p = subparsers.add_parser("matching.matchParticles", help="Match particles")
     _add_std_args(p, has_fname=True, has_case=False)
 
+    # Web UI
+    p = subparsers.add_parser("ui", help="Start the web UI (needs VISSSlib[ui])")
+    p.add_argument("--ui-settings", default=None, help="UI settings YAML file")
+    p.add_argument(
+        "--config",
+        action="append",
+        help="Deployment settings file (repeatable), in addition to the UI settings",
+    )
+    p.add_argument("--host", default=None, help="Host to listen on")
+    p.add_argument("--port", default=None, type=int, help="Port")
+    p.add_argument("--mode", default=None, choices=["local", "slurm"])
+    p.add_argument(
+        "--set-password", action="store_true", help="Set the shared login password"
+    )
+
     # Status
     p = subparsers.add_parser(
         "status", help="Processing status per day, level and camera"

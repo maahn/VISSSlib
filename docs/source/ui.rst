@@ -1,0 +1,95 @@
+Web UI
+======
+
+A web UI shows the processing status of deployments and starts jobs. The
+same UI runs in two modes:
+
+``local``
+    On an instrument computer or a workstation. Jobs run as local processes
+    with low priority (``nice``). Usually one deployment.
+``slurm``
+    On the institute server. Processing jobs are submitted with ``sbatch``;
+    status scans still run locally, because they only read files.
+
+Install the extra and start it::
+
+    pip install -e .[ui]
+    python -m VISSSlib ui --config settings.yaml            # quick local start
+    python -m VISSSlib ui --ui-settings ui.yaml             # with UI settings
+
+Then open http://127.0.0.1:8094. Without login, the UI only listens on
+localhost; for access from other computers set ``auth: true`` and a shared
+password with ``python -m VISSSlib ui --ui-settings ui.yaml --set-password``.
+
+UI settings
+-----------
+
+All keys are optional (defaults in :mod:`VISSSlib.ui.settings`)::
+
+    mode: slurm                 # local | slurm
+    stateDir: ~/.local/state/visss   # jobs, logs, status snapshot, login
+    host: 0.0.0.0
+    port: 8094
+    auth: true
+    configs:                    # deployment settings files or patterns
+      - /projekt1/ag_maahn/VISSS_config/*.yaml
+    exclude: ["*_sphereCalibration_*", "*_vTEST*", "*.knownIssues.yaml"]
+    statusDays: 30              # days of "refresh status"
+    localNice: 10
+    slurm:
+      partition: pq2
+      cpusPerTask: 1
+      nice: 10000
+      timeLimit: null
+      extraArgs: []
+
+Keep ``stateDir`` on a local disk: the status snapshot is an SQLite file,
+and SQLite on network file systems is unreliable. Relative paths are relative
+to the UI settings file.
+
+Pages
+-----
+
+Overview
+    One card per deployment: last status scan, problems in the last
+    ``statusDays`` days, last complete day of level1detect and allDone,
+    running jobs.
+Calendar
+    Days × levels and cameras, one colour per state (see
+    :data:`VISSSlib.status.STATES`). A month at a time.
+Day
+    Status per level and camera, file lists, reasons of broken files and the
+    quicklooks of the day. Opening the page rescans that day.
+Settings
+    The YAML file, its validation with :func:`VISSSlib.tools.readSettings`,
+    and the known issues.
+Jobs
+    Jobs with state and log; running jobs can be stopped (on SLURM this
+    runs ``scancel`` after a confirmation).
+
+Status
+------
+
+The status is derived from the files only, see :mod:`VISSSlib.status`::
+
+    python -m VISSSlib status settings.yaml 20260101-20260131 --details
+
+Problems that cannot be fixed are listed in ``<settings>.knownIssues.yaml``
+next to the settings file and shown as *accepted*::
+
+    - days: 20251201-20251205
+      levels: [level1match, level2match]   # optional
+      camera: leader                       # optional
+      reason: camera blocked by snow
+
+API
+---
+
+.. automodule:: VISSSlib.status
+   :members:
+
+.. automodule:: VISSSlib.ui.executor
+   :members:
+
+.. automodule:: VISSSlib.ui.jobs
+   :members:

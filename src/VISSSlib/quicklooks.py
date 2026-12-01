@@ -1686,8 +1686,8 @@ def metaFramesQuicklook(
 
     print("plotting")
     # plotting
-    fig, axs, _ = _stackedFigure([1, 1, 1], figsize=(13, 9), cbar=False, hspace=0.12)
-    ax1, ax2, ax3 = axs
+    fig, axs, _ = _stackedFigure([1, 1, 1, 1], figsize=(13, 9), cbar=False, hspace=0.12)
+    ax1, ax2, ax3, ax4 = axs
     _suptitle(fig, f"metaFrames  ·  {camera.replace('_', ' ')}", ff, config)
 
     if metaDats is not None:
@@ -1730,6 +1730,17 @@ def metaFramesQuicklook(
     ax3.set_ylim(0, 1)
     _panelTitle(ax3, "Blocking")
     ax3.set_ylabel("fraction of pixels\nbelow threshold")
+
+    if "cameraTemperature" in events.data_vars:
+        camTemp = (
+            events.cameraTemperature.astype(float)
+            .where(events.cameraTemperature > -90)
+            .dropna("file_starttime")
+        )
+        if len(camTemp) != 0:
+            ax4.plot(camTemp.file_starttime.values, camTemp.values, lw=1.2)
+    _panelTitle(ax4, "Camera temperature")
+    ax4.set_ylabel("camera\ntemperature (°C)")
 
     handles = [
         _shadeSpans(axs, isBlocked, fileStep, "red", "blocked", alpha=0.25),

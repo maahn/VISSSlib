@@ -28,6 +28,18 @@ Workflow
    (:func:`VISSSlib.commissioning.alignmentReport`).
 5. Move the cameras if needed and go back to 0.
 
+On the acquisition computer, the settings file can be made from the
+configuration of the acquisition software (``~/.visss.yaml`` and the config
+file it names), see
+:func:`VISSSlib.commissioning.settingsFromAcquisition`::
+
+    python -m VISSSlib ui --acquisition
+
+writes ``~/visss_products/<config name>/<config name>.yaml`` (with links to
+the raw data in ``rawdata/``) and starts the UI with it. Check the
+``calibration`` there: it is the last known value of the instrument
+generation.
+
 In the web UI (:doc:`ui`), open a deployment and choose *Camera alignment*.
 On the command line::
 

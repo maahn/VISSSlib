@@ -695,6 +695,12 @@ def main(args):
     extra = {}
     for c in args.config or []:
         extra[os.path.splitext(os.path.basename(c))[0]] = os.path.abspath(c)
+    if getattr(args, "acquisition", None):
+        from .. import commissioning
+
+        fname, _ = commissioning.settingsFromAcquisition(args.acquisition)
+        extra[os.path.splitext(os.path.basename(fname))[0]] = fname
+        log.info(f"settings from the acquisition config: {fname}")
     ui = uiSettingsModule.load(
         args.ui_settings, host=args.host, port=args.port, mode=args.mode
     )

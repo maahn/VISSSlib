@@ -204,6 +204,12 @@ def main():
                 print(df.drop(columns=["newest"]).to_string(index=False))
             print(status.summary(df))
 
+    elif cmd == "commissioning.settingsFromAcquisition":
+        fname, _ = commissioning.settingsFromAcquisition(
+            args.visss_yaml, workDir=args.work_dir
+        )
+        print(fname)
+
     # Commissioning commands
     elif cmd == "commissioning.alignCameras":
         report = commissioning.alignCameras(

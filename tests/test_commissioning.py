@@ -144,3 +144,73 @@ def test_alignCameras(tmp_path):
     assert len(res["moves"]) == 3
     for f in ["plot", "report", "match"]:
         assert (tmp_path / "out" / res["files"][f].split("/")[-1]).exists()
+
+
+def _acquisitionPC(tmp_path, generation="visss1"):
+    """Layout of an acquisition computer with the sample data."""
+    import shutil
+
+    import yaml
+    from helpers import get_test_data_path, readTestSettings
+
+    readTestSettings("test_0.6/test_0.6.yaml")  # downloads data if missing
+    raw = f"{get_test_data_path()}/test_0.6/rawdata/level0"
+    outdir = tmp_path / "data" / "eriswil"
+    for cam in ["leader_S1145792", "follower_S1143155"]:
+        shutil.copytree(
+            f"{raw}/visss11gb_visss_{cam}", outdir / f"visss11gb_visss_{cam}" / "data"
+        )
+    shutil.copy(
+        next(
+            (outdir / "visss11gb_visss_leader_S1145792/data/2026/01/10").glob("*.jpg")
+        ),
+        outdir / "visss_leader_latest_0.jpg",
+    )
+    acq = {
+        "outdir": str(outdir),
+        "site": "ERI",
+        "fps": 140,
+        "newfileinterval": 600,
+        "storagethreads": 1,
+        "camera": [
+            {"name": "visss_leader", "serialnumber": "S1145792", "follower": False},
+            {"name": "visss_follower", "serialnumber": "S1143155", "follower": True},
+        ],
+    }
+    cfgDir = tmp_path / "visss_config" / generation
+    cfgDir.mkdir(parents=True)
+    (cfgDir / "eriswil_20260101.yaml").write_text(yaml.safe_dump(acq))
+    visssYaml = tmp_path / ".visss.yaml"
+    visssYaml.write_text(
+        yaml.safe_dump({"configFile": str(cfgDir / "eriswil_20260101.yaml")})
+    )
+    return visssYaml
+
+
+def test_settingsFromAcquisition(tmp_path):
+    fname, s = VISSSlib.commissioning.settingsFromAcquisition(
+        str(_acquisitionPC(tmp_path)), workDir=str(tmp_path / "products")
+    )
+    assert s["leader"] == "leader_S1145792" and s["follower"] == "follower_S1143155"
+    assert s["computers"] == ["visss11gb", "visss11gb"] and s["visssGen"] == "visss"
+    assert (s["frame_width"], s["frame_height"]) == (1280, 1024)
+    assert s["site"] == "eriswil" and s["start"] == "2026-01-01"
+    assert s["calibration"]["slope"] == 0.017 and s["nThreads"] == 1
+    config = VISSSlib.tools.readSettings(fname)
+    for cam in ["leader", "follower"]:
+        files = VISSSlib.files.FindFiles("20260110", cam, config).listFiles("level0txt")
+        assert len(files) == 1 and files[0].endswith("20260110-083000_0.txt")
+    # again: the links are kept
+    VISSSlib.commissioning.settingsFromAcquisition(
+        str(tmp_path / ".visss.yaml"), workDir=str(tmp_path / "products")
+    )
+
+
+def test_settingsFromAcquisitionWithoutData(tmp_path):
+    import shutil
+
+    visssYaml = _acquisitionPC(tmp_path, generation="visss2")
+    shutil.rmtree(tmp_path / "data" / "eriswil")  # nothing recorded yet
+    _, s = VISSSlib.commissioning.settingsFromAcquisition(str(visssYaml), write=False)
+    assert s["visssGen"] == "visss2" and s["model"] == "M2050"
+    assert "detectTimingGlitches" in s["dataFixes"]

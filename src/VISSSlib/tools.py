@@ -4009,6 +4009,14 @@ For information about the commands, run
     p.add_argument(
         "--set-password", action="store_true", help="Set the shared login password"
     )
+    p.add_argument(
+        "--acquisition",
+        nargs="?",
+        const="~/.visss.yaml",
+        default=None,
+        help="On an acquisition computer: make the settings from the acquisition "
+        "config (default ~/.visss.yaml) and show this deployment",
+    )
 
     # Status
     p = subparsers.add_parser(
@@ -4020,6 +4028,13 @@ For information about the commands, run
     p.add_argument(
         "--details", action="store_true", help="Print one line per day/level/camera"
     )
+
+    p = subparsers.add_parser(
+        "commissioning.settingsFromAcquisition",
+        help="Write VISSSlib settings from the acquisition config of this computer",
+    )
+    p.add_argument("visss_yaml", nargs="?", default="~/.visss.yaml")
+    p.add_argument("--work-dir", default=None, help="Settings, links and products")
 
     # Commissioning commands
     p = subparsers.add_parser(

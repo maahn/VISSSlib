@@ -726,3 +726,180 @@ def _reportForYaml(report, leaderTime, followerTime):
     out["rotate"] = report.get("rotate", {})
     out["files"] = report.get("files", {})
     return out
+
+
+# ---------------------------------------------------------------------------
+# Settings from the data acquisition configuration
+# ---------------------------------------------------------------------------
+
+#: values per hardware generation that the acquisition config does not hold;
+#: calibration from the last sphere calibrations (sample.yaml: HYY/SAIL for
+#: VISSS, nyaalesund_v6: NYA 20230323 for VISSS2). Replace with a new
+#: calibration when there is one.
+GENERATION_DEFAULTS = {
+    "visss": dict(model="M1280", calibration={"slope": 0.017, "slope_err": 0.00001}),
+    "visss2": dict(
+        model="M2050",
+        calibration={"slope": 0.02311, "slope_err": 0.00003},
+        dataFixes=["makeCaptureTimeEvenBothCameras", "detectTimingGlitches"],
+    ),
+}
+
+
+def _imageSize(fname):
+    img = cv2.imread(str(fname), cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        return None
+    return int(img.shape[1]), int(img.shape[0])
+
+
+def settingsFromAcquisition(visssYaml="~/.visss.yaml", workDir=None, write=True):
+    """
+    VISSSlib settings for the data on an acquisition computer.
+
+    Reads ``~/.visss.yaml`` of the VISSS acquisition software and the
+    acquisition config it points to, and derives:
+
+    * ``leader``/``follower`` from the cameras' serial numbers,
+    * ``computers`` and ``visssGen`` from the camera folders in ``outdir``
+      (``<host>_<generation>_<camera>``; otherwise from the host name and the
+      ``visss1``/``visss2``/... folder of the config file),
+    * ``fps``, ``newFileInt``, ``nThreads`` from the acquisition config,
+    * ``frame_width``/``frame_height`` from ``visss_leader_latest_0.jpg``
+      (minus the information strip, ``level1detect.height_offset``),
+    * ``site`` and ``start`` from the config file name (``site_YYYYMMDD.yaml``),
+    * ``model``, ``calibration`` and ``dataFixes`` from
+      :data:`GENERATION_DEFAULTS`.
+
+    The raw data are in ``outdir/<camera folder>/data/YYYY/...``; VISSSlib
+    expects ``<path>/<camera folder>/YYYY/...``. So ``rawdata/`` in
+    ``workDir`` gets a symbolic link per camera. Raw data are only read.
+
+    Parameters
+    ----------
+    visssYaml : str, optional
+        Acquisition settings with ``configFile`` (default ``~/.visss.yaml``).
+    workDir : str, optional
+        Where the settings file, the links and all products go; default
+        ``~/visss_products/<name>``.
+    write : bool, optional
+        Write the settings file and create the links (default True).
+
+    Returns
+    -------
+    (str, dict)
+        Path of the settings file and the settings.
+    """
+    import datetime
+    import glob
+    import os
+    import re
+    import socket
+
+    import yaml
+
+    visssYaml = os.path.expanduser(visssYaml)
+    with open(visssYaml) as f:
+        configFile = yaml.safe_load(f)["configFile"]
+    configFile = os.path.expanduser(configFile)
+    with open(configFile) as f:
+        acq = yaml.safe_load(f)
+
+    stem = os.path.splitext(os.path.basename(configFile))[0]
+    m = re.match(r"^(.*?)_?([0-9]{8})?$", stem)
+    name = stem
+    siteName = (m.group(1) or acq.get("site", "site")).lower()
+    start = None
+    if m.group(2):
+        start = datetime.datetime.strptime(m.group(2), "%Y%m%d").date()
+
+    cams = {}
+    for cam in acq["camera"]:
+        role = "follower" if cam.get("follower") else "leader"
+        cams[role] = f"{role}_{cam['serialnumber']}"
+    if set(cams) != {"leader", "follower"}:
+        raise ValueError(f"{configFile}: need one leader and one follower camera")
+
+    outdir = os.path.expanduser(acq["outdir"])
+    folders = {}
+    computers = []
+    gens = set()
+    for role in ["leader", "follower"]:
+        found = sorted(glob.glob(os.path.join(outdir, f"*_{cams[role]}")))
+        found = [f for f in found if os.path.isdir(f)]
+        if found:
+            folder = os.path.basename(found[0])
+            host, gen = folder[: -len(cams[role]) - 1].rsplit("_", 1)
+        else:
+            host = socket.gethostname()
+            genDir = os.path.basename(os.path.dirname(configFile))
+            gen = "visss" if genDir in ["visss", "visss1"] else genDir
+            folder = f"{host}_{gen}_{cams[role]}"
+        folders[role] = folder
+        computers.append(host)
+        gens.add(gen)
+    if len(gens) != 1:
+        raise ValueError(f"cameras of different generations: {gens}")
+    gen = gens.pop()
+
+    from .tools import DEFAULT_SETTINGS
+
+    size = _imageSize(os.path.join(outdir, "visss_leader_latest_0.jpg"))
+    if size is not None:
+        # the images carry the information strip of the acquisition on top
+        size = (size[0], size[1] - DEFAULT_SETTINGS["level1detect"]["height_offset"])
+    else:
+        size = (1280, 1024)
+        log.warning("no visss_leader_latest_0.jpg in outdir; assuming 1280x1024 pixels")
+
+    if workDir is None:
+        workDir = os.path.join("~", "visss_products", name)
+    workDir = os.path.abspath(os.path.expanduser(workDir))
+    rawdata = os.path.join(workDir, "rawdata")
+
+    settings = {
+        "computers": computers,
+        "leader": cams["leader"],
+        "follower": cams["follower"],
+        "visssGen": gen,
+        "fps": acq["fps"],
+        "frame_width": size[0],
+        "frame_height": size[1],
+        "newFileInt": int(acq.get("newfileinterval", 600)),
+        "nThreads": int(acq.get("storagethreads", 1)),
+        "path": rawdata,
+        "pathOut": os.path.join(workDir, "visss_{version}", "{level}"),
+        "pathQuicklooks": os.path.join(workDir, "quicklooks", "{level}"),
+        "site": siteName,
+        "name": f"{siteName} ({stem})",
+        "start": str(start or datetime.date.today()),
+        "end": "today",
+        "level3": {"combinedRiming": {"processRetrieval": False}},
+    }
+    settings.update(GENERATION_DEFAULTS.get(gen, {}))
+    if gen not in GENERATION_DEFAULTS:
+        log.warning(f"no defaults for {gen}: set model and calibration by hand")
+
+    fname = os.path.join(workDir, f"{name}.yaml")
+    if write:
+        os.makedirs(rawdata, exist_ok=True)
+        for role, folder in folders.items():
+            target = os.path.join(outdir, folder)
+            if os.path.isdir(os.path.join(target, "data")):
+                target = os.path.join(target, "data")
+            link = os.path.join(rawdata, folder)
+            if os.path.islink(link):
+                if os.readlink(link) == target:
+                    continue
+                os.remove(link)
+            os.symlink(target, link)
+        header = (
+            f"# made by VISSSlib.commissioning.settingsFromAcquisition from\n"
+            f"# {configFile} on {datetime.date.today()}.\n"
+            f"# calibration: default of {gen}; replace after a sphere calibration.\n"
+        )
+        with open(fname, "w") as f:
+            f.write(header)
+            yaml.safe_dump(settings, f, sort_keys=False, allow_unicode=True)
+        log.info(f"wrote {fname}")
+    return fname, settings

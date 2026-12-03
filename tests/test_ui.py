@@ -129,8 +129,38 @@ def test_auth(tmp_path, deployment):
         assert r.status == 303
         r = await client.get("/")
         assert r.status == 200 and "test_0.6" in await r.text()
+        # after 5 failures the address is blocked, even with the right password
+        for _ in range(5):
+            await client.post("/login", data={"password": "wrong"})
+        r = await client.post("/login", data={"password": "secret"})
+        assert "too many failed logins" in await r.text()
 
     run(ui, check)
+
+
+def test_loginThrottle():
+    t = auth.LoginThrottle(maxFailures=3, window=60)
+    for i in range(3):
+        assert not t.blocked("a", now=100 + i)
+        t.fail("a", now=100 + i)
+    assert t.blocked("a", now=103)
+    assert not t.blocked("b", now=103)
+    # failures leave the window
+    assert not t.blocked("a", now=161)
+    t.fail("a", now=200)
+    t.reset("a")
+    assert not t.blocked("a", now=201)
+
+
+def test_sslSettings(tmp_path):
+    f = tmp_path / "ui.yaml"
+    f.write_text("sslCert: cert.pem\nsslKey: key.pem\n")
+    ui = uiSettings.load(str(f))
+    assert ui["sslCert"] == str(tmp_path / "cert.pem")
+    assert ui["sslKey"] == str(tmp_path / "key.pem")
+    f.write_text("sslCert: cert.pem\n")
+    with pytest.raises(ValueError):
+        uiSettings.load(str(f))
 
 
 def test_localExecutor(tmp_path):

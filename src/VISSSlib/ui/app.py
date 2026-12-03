@@ -18,6 +18,7 @@ UI = web.AppKey("ui", dict)
 DEPLOYMENTS = web.AppKey("deployments", object)
 STORE = web.AppKey("store", object)
 JOBS = web.AppKey("jobs", object)
+THROTTLE = web.AppKey("throttle", object)
 
 DAY_RE = re.compile(r"^[0-9]{8}$")
 MONTH_RE = re.compile(r"^[0-9]{6}$")
@@ -607,14 +608,22 @@ async def loginForm(request, error=""):
 async def login(request):
     ui = request.app[UI]
     data = await request.post()
+    throttle = request.app[THROTTLE]
+    addr = request.remote or ""
+    if throttle.blocked(addr):
+        return await loginForm(request, "too many failed logins, try again later")
     if not auth.checkPassword(ui["stateDir"], data.get("password", "")):
+        throttle.fail(addr)
+        log.warning(f"UI: failed login from {addr}")
         return await loginForm(request, "wrong password")
+    throttle.reset(addr)
     resp = web.HTTPSeeOther("/")
     resp.set_cookie(
         auth.COOKIE,
         auth.makeToken(ui["stateDir"]),
         max_age=auth.MAX_AGE,
         httponly=True,
+        secure=request.secure,
         samesite="Strict",
     )
     raise resp
@@ -663,6 +672,7 @@ def createApp(uiSettings, extraConfigs=None):
         os.path.join(uiSettings["stateDir"], "status.sqlite")
     )
     app[JOBS] = jobs.JobManager(uiSettings)
+    app[THROTTLE] = auth.LoginThrottle()
     app.add_routes(
         [
             web.get("/", overview),
@@ -711,10 +721,23 @@ def main(args):
         auth.setPassword(ui["stateDir"], pw)
         print(f"password stored in {ui['stateDir']}")
         return
-    if not ui["auth"] and ui["host"] not in ["127.0.0.1", "localhost", "::1"]:
-        log.warning(
-            f"UI listens on {ui['host']} without login; set auth: true in the UI "
-            "settings"
-        )
+    sslContext = None
+    if ui["sslCert"]:
+        import ssl
+
+        sslContext = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        sslContext.minimum_version = ssl.TLSVersion.TLSv1_2
+        sslContext.load_cert_chain(ui["sslCert"], ui["sslKey"])
+    if ui["host"] not in ["127.0.0.1", "localhost", "::1"]:
+        if not ui["auth"]:
+            log.warning(
+                f"UI listens on {ui['host']} without login; set auth: true in the "
+                "UI settings"
+            )
+        if sslContext is None:
+            log.warning(
+                f"UI listens on {ui['host']} without HTTPS; password and session "
+                "cookie are sent unencrypted. Set sslCert and sslKey"
+            )
     app = createApp(ui, extra)
-    web.run_app(app, host=ui["host"], port=int(ui["port"]))
+    web.run_app(app, host=ui["host"], port=int(ui["port"]), ssl_context=sslContext)

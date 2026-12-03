@@ -16,6 +16,9 @@ DEFAULTS: dict[str, Any] = {
     "port": 8094,
     # shared password login; set it with python -m VISSSlib ui --set-password
     "auth": False,
+    # HTTPS: PEM certificate (with chain) and key; both or neither
+    "sslCert": None,
+    "sslKey": None,
     # deployment settings files or glob patterns
     "configs": [],
     # file name patterns to leave out
@@ -92,6 +95,14 @@ def load(path=None, **overrides):
         if not os.path.isabs(q) and "_file" in s:
             q = os.path.join(os.path.dirname(s["_file"]), q)
         s["queues"][name] = os.path.abspath(q)
+    for k in ["sslCert", "sslKey"]:
+        if s[k] is not None:
+            f = os.path.expanduser(s[k])
+            if not os.path.isabs(f) and "_file" in s:
+                f = os.path.join(os.path.dirname(s["_file"]), f)
+            s[k] = os.path.abspath(f)
+    if (s["sslCert"] is None) != (s["sslKey"] is None):
+        raise ValueError("sslCert and sslKey must be given together")
     if s["python"] is None:
         s["python"] = sys.executable
     return s

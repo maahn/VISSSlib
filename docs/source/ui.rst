@@ -23,8 +23,16 @@ Install the extra and start it::
     python -m VISSSlib ui --ui-settings ui.yaml             # with UI settings
 
 Then open http://127.0.0.1:8094. Without login, the UI only listens on
-localhost; for access from other computers set ``auth: true`` and a shared
-password with ``python -m VISSSlib ui --ui-settings ui.yaml --set-password``.
+localhost; for access from other computers set ``auth: true``, a shared
+password with ``python -m VISSSlib ui --ui-settings ui.yaml --set-password``,
+and ``sslCert``/``sslKey`` so that password and session cookie are not sent
+unencrypted. The session cookie is then marked ``Secure``. After five failed
+logins within 15 minutes, an address is refused until the oldest failure is
+older than 15 minutes (kept in memory, reset by a UI restart). A self-signed
+certificate (browsers warn once) is made with::
+
+    openssl req -x509 -newkey rsa:3072 -nodes -days 1825 -subj "/CN=$(hostname -f)" \
+        -addext "subjectAltName=DNS:$(hostname -f)" -keyout key.pem -out cert.pem
 
 UI settings
 -----------
@@ -36,6 +44,8 @@ All keys are optional (defaults in :mod:`VISSSlib.ui.settings`)::
     host: 0.0.0.0
     port: 8094
     auth: true
+    sslCert: cert.pem           # HTTPS; PEM certificate (with chain)
+    sslKey: key.pem
     configs:                    # deployment settings files or patterns
       - /projekt1/ag_maahn/VISSS_config/*.yaml
     exclude: ["*_sphereCalibration_*", "*_vTEST*", "*.knownIssues.yaml"]

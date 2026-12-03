@@ -268,7 +268,15 @@ async def queues(request):
         f"<p class='muted'>Workers run as {where}. <i>Start workers</i> starts "
         "workers until that many run for the queue; <i>Pause</i> lets them finish "
         "their task and stop leasing new ones.</p>"
-        f"<div class='cards'>{''.join(cards)}</div>"
+        f"<div class='cards' id='queue-cards'>{''.join(cards)}</div>"
+        # refresh the cards every 5 s; not while a field in them has focus (the
+        # worker count being typed) or the tab is hidden
+        "<script>setInterval(async()=>{const c=document.getElementById("
+        "'queue-cards');if(document.hidden||c.contains(document.activeElement))"
+        "return;try{const r=await fetch(location.href,{cache:'no-store'});"
+        "if(!r.ok)return;const n=new DOMParser().parseFromString(await r.text(),"
+        "'text/html').getElementById('queue-cards');if(n)c.innerHTML=n.innerHTML;"
+        "}catch(e){}},5000)</script>"
     )
     return uiApp.page(request, "Queues", body)
 

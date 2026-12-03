@@ -7,6 +7,8 @@ setuptools.setup(
     name="VISSSlib",
     use_scm_version={
         "version_scheme": "post-release",
+        # only release tags (1.2.2), not e.g. the test data tag testdata-v0.6
+        "git_describe_command": "git describe --dirty --tags --long --match [0-9]*",
     },
     author="Maximilian Maahn",
     description="VISSS processing library",

@@ -45,6 +45,15 @@ There is no `pytest.ini`/`pyproject` test config and no CI workflow in this repo
 that is lazily downloaded from a GitHub release asset (`testdata-vX.Y`, URL and SHA-256 in
 `tests/helpers.py`) into `tests/data/` the first time
 it's needed, so the first test run requires network access and takes noticeably longer.
+Product filenames include the package version (`V1.2`), which `setuptools_scm` derives
+from git tags. In a shallow clone without tags it falls back to `0.0`, and tests fail
+with `IndexError` because they look for `V0.0` files. Fetch the history and tags first:
+
+```bash
+git fetch --unshallow --tags origin
+pip install -e .
+```
+
 Each test reads its config via `readTestSettings("test_X.Y/testtmp_X.Y.yaml")`, which points
 `tmpPath`/`fileQueue` at a per-hostname scratch dir under `tests/data/`; tests generally
 `shutil.rmtree` that dir before running.

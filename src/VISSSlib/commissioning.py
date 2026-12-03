@@ -707,11 +707,13 @@ def alignCameras(
     # metaEvents are (re)built by matchParticles when level0 files are newer
 
     log.info("estimating rotation from scratch")
+    # a new or moved instrument can be misaligned by several degrees, more
+    # than the blind start of manualRotationEstimate can handle
     seed = matching.manualRotationEstimate(
         leaderTime,
         config,
         followerFiles=[fnamesL1["follower"]],
-        **(seedKwargs or {}),
+        **{"robustSeed": True, **(seedKwargs or {})},
     )
     seed = seed[leaderTime]
     if seed is None:

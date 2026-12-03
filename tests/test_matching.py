@@ -140,6 +140,57 @@ class TestRotation(object):
         assert np.allclose(L_z_test, L_z)
 
 
+class TestRobustRotationSeed(object):
+    @staticmethod
+    def _synthetic(phi, theta, Ofz, nTrue=150, nWrong=250, seed=0):
+        # frames with one particle per camera: nTrue show the same particle
+        # (vertical positions consistent with the rotation), nWrong two
+        # different ones, as in dense snowfall
+        from types import SimpleNamespace
+
+        config = SimpleNamespace(fps=140, frame_width=1280)
+        rng = np.random.default_rng(seed)
+        n = nTrue + nWrong
+        L_x = rng.uniform(50, 1230, n)
+        F_y = rng.uniform(50, 1230, n)  # internal, already flipped coordinate
+        F_z = rng.uniform(100, 900, n)
+        L_z = calc_L_z_withOffsets(
+            L_x, F_y, F_z, camera_phi=phi, camera_theta=theta, camera_Ofz=Ofz
+        )
+        L_z += rng.normal(0, 0.5, n)
+        L_z[nTrue:] = rng.uniform(0, 1024, nWrong)
+        t = np.datetime64("2026-12-03T13:53:00") + (
+            np.arange(n) * 3 * 1e9 / config.fps
+        ).astype("timedelta64[ns]")
+
+        def dataset(x, y):
+            return xr.Dataset(
+                {
+                    "capture_time": ("fpid", t),
+                    "Dmax": ("fpid", np.full(n, 30.0)),
+                    "position_upperLeft": (("fpid", "dim2D"), np.c_[x, y] - 10),
+                    "Droi": (("fpid", "dim2D"), np.full((n, 2), 20.0)),
+                },
+                coords={"dim2D": ["x", "y"]},
+            )
+
+        leader = dataset(L_x, L_z)
+        follower = dataset(config.frame_width - F_y, F_z)
+        return leader, follower, config
+
+    def testLargeMisalignment(self):
+        # well outside the +-1 deg prior of the blind manualRotationEstimate
+        leader, follower, config = self._synthetic(-3.96, 2.73, 47.0)
+        rot = robustRotationSeed(leader, follower, config)
+        assert np.isclose(rot.camera_phi, -3.96, atol=0.05)
+        assert np.isclose(rot.camera_theta, 2.73, atol=0.05)
+        assert np.isclose(rot.camera_Ofz, 47.0, atol=1)
+
+    def testNoConsistentSolution(self):
+        leader, follower, config = self._synthetic(1, 1, 0, nTrue=0, nWrong=300)
+        assert robustRotationSeed(leader, follower, config) is None
+
+
 class TestMatch(object):
     @pytest.fixture(autouse=True)
     def setup_files(self):
@@ -191,6 +242,17 @@ class TestMatch(object):
                 },
             }
         }
+
+    def testManualRotationRobustSeed(self):
+        # the geometric seed must reach the same solution as the blind start
+        case = "20260110-083000"
+        res = manualRotationEstimate(
+            case, self.config, minSamples4rot=10, robustSeed=True
+        )
+        rot = res[case]["transformation"]
+        assert np.isclose(rot["camera_phi"], 0.32747, atol=0.05)
+        assert np.isclose(rot["camera_theta"], 0.489329, atol=0.05)
+        assert np.isclose(rot["camera_Ofz"], -20.298707, atol=1)
 
     def testMatchSegmentsIsolated(self):
         # _matchSegments is the file-I/O-free matching/rotation-retrieval

@@ -4107,6 +4107,122 @@ def createMetaRotation(
         return metaRotation, fnameMetaRotation
 
 
+def robustRotationSeed(
+    leader1D,
+    follower1D,
+    config,
+    minDMax=15,
+    minPairs=20,
+    maxSigma=2.0,
+):
+    """
+    Blind first guess of the camera rotation from geometry alone.
+
+    For a misalignment of several degrees the iterative estimate in
+    :func:`manualRotationEstimate` cannot start from zero: its first
+    iteration matches by size and time only, which in dense snowfall pairs
+    mostly different particles, and its prior allows only about 1 degree.
+    This function instead pairs the particles of frames that contain exactly
+    one particle (``Dmax > minDMax``) in each camera and fits
+    ``camera_phi``, ``camera_theta`` and ``camera_Ofz`` to their vertical
+    positions with a robust least-squares fit from a grid of starting
+    points. Wrong pairs scatter over hundreds of pixels while correct pairs
+    agree within a pixel, so the solution with the most inliers is taken.
+
+    Both cameras must share one clock (capture_time); not for deployments
+    with a frame mapping (see :func:`VISSSlib.fixes.mosaicMappingActive`).
+
+    Parameters
+    ----------
+    leader1D, follower1D : xarray.Dataset
+        level1detect data of leader and follower.
+    config : dict
+        Configuration settings.
+    minDMax : float, optional
+        Minimum Dmax (pixels) of the particles used (default 15).
+    minPairs : int, optional
+        Minimum number of inlier pairs for a valid result (default 20).
+    maxSigma : float, optional
+        Maximum robust standard deviation (pixels) of the inlier residuals
+        for a valid result (default 2).
+
+    Returns
+    -------
+    pandas.Series or None
+        ``camera_phi``, ``camera_theta`` (degrees) and ``camera_Ofz``
+        (pixels), or None if no valid solution was found.
+    """
+    import pandas as pd
+    from scipy.optimize import least_squares
+
+    frameInterval = np.timedelta64(int(round(1e9 / config.fps)), "ns")
+    t0 = min(leader1D.capture_time.values.min(), follower1D.capture_time.values.min())
+
+    def singleParticleFrames(dat):
+        dat = dat.isel(fpid=(dat.Dmax > minDMax).values)
+        frame = np.round((dat.capture_time.values - t0) / frameInterval).astype(int)
+        frames, counts = np.unique(frame, return_counts=True)
+        single = np.isin(frame, frames[counts == 1])
+        return pd.Series(np.where(single)[0], index=frame[single]), dat
+
+    idxL, leaderSel = singleParticleFrames(leader1D)
+    idxF, followerSel = singleParticleFrames(follower1D)
+    common = idxL.index.intersection(idxF.index)
+    nPairs = len(common)
+    if nPairs < minPairs:
+        log.warning(
+            f"robustRotationSeed: only {nPairs} frames with a single particle "
+            "in both cameras"
+        )
+        return None
+    L_x, L_z, F_y, F_z = get3DPosition(
+        leaderSel.isel(fpid=idxL[common].values),
+        followerSel.isel(fpid=idxF[common].values),
+        config,
+    )
+
+    def residual(p, sel=slice(None)):
+        return L_z[sel] - calc_L_z_withOffsets(
+            L_x[sel],
+            F_y[sel],
+            F_z[sel],
+            camera_phi=p[0],
+            camera_theta=p[1],
+            camera_Ofz=p[2],
+        )
+
+    best = None
+    for phi0 in (-4.0, 0.0, 4.0):
+        for theta0 in (-4.0, 0.0, 4.0):
+            for ofz0 in (-100.0, -50.0, 0.0, 50.0, 100.0):
+                p = np.array([phi0, theta0, ofz0])
+                inliers = np.abs(residual(p)) < 60
+                sigma = np.inf
+                for _ in range(8):
+                    if inliers.sum() < 3:
+                        break
+                    p = least_squares(
+                        residual, p, args=(inliers,), loss="soft_l1", f_scale=2
+                    ).x
+                    res = residual(p)
+                    sigma = 1.4826 * np.median(np.abs(res[inliers]))
+                    inliers = np.abs(res) < max(3 * sigma, 4)
+                nInliers = int(inliers.sum())
+                if (best is None) or (nInliers > best[1]):
+                    best = (p, nInliers, sigma)
+
+    p, nInliers, sigma = best
+    log.info(
+        f"robustRotationSeed: phi {p[0]:.3f} theta {p[1]:.3f} Ofz {p[2]:.2f} "
+        f"from {nInliers} of {nPairs} single-particle frame pairs, "
+        f"sigma {sigma:.2f} px"
+    )
+    if (nInliers < minPairs) or not (sigma <= maxSigma):
+        log.warning("robustRotationSeed: no consistent solution")
+        return None
+    return pd.Series({"camera_phi": p[0], "camera_theta": p[1], "camera_Ofz": p[2]})
+
+
 @log.catch(reraise=True)
 @tools.loopify
 def manualRotationEstimate(
@@ -4118,6 +4234,7 @@ def manualRotationEstimate(
     minDMax4rot=None,
     returnResultOnly=True,
     followerFiles=None,
+    robustSeed=False,
 ):
     """
     Estimate camera rotation parameters through iterative particle matching.
@@ -4146,6 +4263,14 @@ def manualRotationEstimate(
         permissive one -- e.g. when there simply aren't enough
         large particles in a file for the auto-computed threshold to
         yield a usable fit.
+    followerFiles : list of str, optional
+        Follower level1detect files to use instead of the overlapping ones.
+    robustSeed : bool, optional
+        Start from :func:`robustRotationSeed` instead of zero rotation
+        (default False). Needed when the cameras are misaligned by more
+        than about 1 degree, e.g. during commissioning. If the seed is
+        found, the first iteration is a regular (Z-based) one; otherwise
+        the estimate falls back to the blind start.
 
     Returns
     -------
@@ -4195,6 +4320,30 @@ def manualRotationEstimate(
     current_rot_err = rotate_err_default
     results[case] = None  # Default if case fails
 
+    # blind geometric first guess for large misalignments (commissioning)
+    seeded = False
+    if robustSeed and not fixes.mosaicMappingActive(config, fname1L):
+        if followerFiles is not None:
+            fnames1F = list(followerFiles)
+        else:
+            fnames1F = files.FilenamesFromLevel(fname1L, config).filenamesOtherCamera(
+                graceInterval=-1, level="level1detect"
+            )
+        try:
+            leader1D = tools.open_mflevel1detect(fname1L, config)
+            follower1D = tools.open_mflevel1detect(fnames1F, config)
+        except AssertionError as e:
+            log.warning(f"robustRotationSeed: cannot open data: {e}")
+            leader1D = follower1D = None
+        if (leader1D is not None) and (follower1D is not None):
+            seedRot = robustRotationSeed(leader1D, follower1D, config, minDMax=minSize)
+            if seedRot is not None:
+                current_rot = seedRot
+                current_rot_err = pd.Series(
+                    {"camera_phi": 0.5, "camera_theta": 0.5, "camera_Ofz": 5}
+                )
+                seeded = True
+
     # Loop through matchParticles calls (up to 4 iterations)
     for i in range(iterations):
         # Configure parameters per iteration
@@ -4208,7 +4357,10 @@ def manualRotationEstimate(
         if followerFiles is not None:
             kwargs["followerFiles"] = followerFiles
 
-        if i == 0:  # First iteration has special parameters
+        # First iteration has special parameters (matching without Z
+        # position, which needs no rotation) unless the robust seed already
+        # provides a rotation good enough for the regular Z-based matching
+        if i == 0 and not seeded:
             kwargs.update(
                 {
                     "maxDiffMs": "config",

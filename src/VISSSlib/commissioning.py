@@ -566,6 +566,44 @@ def plotAlignment(report, config, fname=None, matchedDat=None):
     return fig
 
 
+def _fileStart(fname):
+    """Start time (UTC) from a level0 file name."""
+    import datetime
+    import os
+    import re
+
+    m = re.search(r"([0-9]{8}-[0-9]{6})", os.path.basename(fname))
+    return datetime.datetime.strptime(m.group(1), "%Y%m%d-%H%M%S")
+
+
+def level0Complete(fname0, config, now=None):
+    """
+    Whether a level0 file is fully recorded.
+
+    A file is complete when a newer file of the same camera exists (the
+    acquisition started the next one) or when it started more than
+    ``newFileInt`` + 1 min ago. The time in the file names is UTC.
+    """
+    import datetime
+    import os
+
+    from . import files
+
+    now = now or datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    start = _fileStart(fname0)
+    if now - start > datetime.timedelta(seconds=float(config.newFileInt) + 60):
+        return True
+    fn = files.Filenames(fname0, config)
+    others = files.FindFiles(fn.case.split("-")[0], fn.camera, config).listFiles(
+        "level0txt"
+    )
+    return any(
+        _fileStart(f) > start
+        for f in others
+        if os.path.basename(f) != os.path.basename(fname0)
+    )
+
+
 def alignmentDir(config, leaderTime=None):
     """
     Default output directory of :func:`alignCameras`.
@@ -593,6 +631,7 @@ def alignCameras(
     outDir=None,
     skipExisting=True,
     seedKwargs=None,
+    now=None,
     **kwargs,
 ):
     """
@@ -620,6 +659,8 @@ def alignCameras(
         ``commissioning``, sub-directory ``leaderTime``.
     skipExisting : bool, optional
         Skip level1detect if it exists (default True).
+    now : datetime, optional
+        Current time (UTC) for the completeness check of the files (tests).
     seedKwargs : dict, optional
         Passed to :func:`VISSSlib.matching.manualRotationEstimate`, e.g.
         ``minSamples4rot`` for files with few particles.
@@ -632,6 +673,7 @@ def alignCameras(
         The report of :func:`alignmentReport` plus ``rotate`` (snippet for the
         ``rotate`` section of the settings file) and ``files``.
     """
+    import datetime
     import os
 
     import pandas as pd
@@ -644,9 +686,19 @@ def alignCameras(
         outDir = alignmentDir(config, leaderTime)
     os.makedirs(outDir, exist_ok=True)
 
+    # only the two chosen files are compared (no other overlapping follower
+    # files, e.g. after a restart of the recording); both must be complete
     fnamesL1 = {}
     for camera, timestamp in [("leader", leaderTime), ("follower", followerTime)]:
         fname0 = findLevel0File(timestamp, camera, config)
+        if not level0Complete(fname0, config, now=now):
+            ready = _fileStart(fname0) + datetime.timedelta(
+                seconds=float(config.newFileInt) + 60
+            )
+            raise RuntimeError(
+                f"{os.path.basename(fname0)} is still being recorded; try again "
+                f"after {ready:%H:%M} UTC or choose an earlier file"
+            )
         log.info(f"level1detect of {camera}: {fname0}")
         detection.detectParticles(fname0, config, skipExisting=skipExisting)
         fnamesL1[camera] = files.Filenames(fname0, config).fname.level1detect
@@ -655,7 +707,12 @@ def alignCameras(
     # metaEvents are (re)built by matchParticles when level0 files are newer
 
     log.info("estimating rotation from scratch")
-    seed = matching.manualRotationEstimate(leaderTime, config, **(seedKwargs or {}))
+    seed = matching.manualRotationEstimate(
+        leaderTime,
+        config,
+        followerFiles=[fnamesL1["follower"]],
+        **(seedKwargs or {}),
+    )
     seed = seed[leaderTime]
     if seed is None:
         raise RuntimeError(
@@ -672,6 +729,7 @@ def alignCameras(
         doRot=True,
         writeNc=False,
         skipExisting=False,
+        followerFiles=[fnamesL1["follower"]],
     )
     matchedDat, rot, rotErr = out[1], out[2], out[3]
     if matchedDat is None:

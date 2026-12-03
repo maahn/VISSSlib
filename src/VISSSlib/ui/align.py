@@ -3,7 +3,6 @@
 import datetime
 import os
 import re
-import time
 from urllib.parse import quote
 
 from aiohttp import web
@@ -69,13 +68,10 @@ def _previousRuns(config, n=20):
     return runs
 
 
-def _options(entries, selected, newFileInt):
-    now = time.time()
+def _options(entries, selected, complete):
     opts = []
-    for t, _, mtime in entries:
-        note = ""
-        if now - mtime < newFileInt:
-            note = " (may still be recording)"
+    for t, f, _ in entries:
+        note = "" if complete[f] else " (still recording)"
         sel = " selected" if t == selected else ""
         opts.append(
             f"<option value='{t}'{sel}>{t[9:11]}:{t[11:13]}:{t[13:15]}{note}</option>"
@@ -91,10 +87,12 @@ async def alignForm(request):
         raise web.HTTPBadRequest(text="day must be YYYYMMDD")
     leader = _level0Files(config, day, "leader")
     follower = _level0Files(config, day, "follower")
-    newFileInt = float(config.newFileInt)
+    complete = {
+        f: commissioning.level0Complete(f, config) for _, f, _ in leader + follower
+    }
 
     # default: the newest leader file that is complete, the closest follower
-    lTimes = [t for t, _, m in leader if time.time() - m >= newFileInt]
+    lTimes = [t for t, f, _ in leader if complete[f]]
     lDefault = (lTimes or [t for t, _, _ in leader] or [None])[-1]
     fDefault = _closest([t for t, _, _ in follower], lDefault) if lDefault else None
 
@@ -105,9 +103,9 @@ async def alignForm(request):
             f"<form method='post' action='/d/{qn}/align' class='panel'>"
             "<h2 style='margin-top:0'>New check</h2><div class='grid'>"
             "<label class='field'><span>Leader file</span><select name='leader'>"
-            f"{_options(leader, lDefault, newFileInt)}</select></label>"
+            f"{_options(leader, lDefault, complete)}</select></label>"
             "<label class='field'><span>Follower file</span><select name='follower'>"
-            f"{_options(follower, fDefault, newFileInt)}</select></label>"
+            f"{_options(follower, fDefault, complete)}</select></label>"
             "<label class='field'><span>Min. matched particles</span>"
             "<input name='minSamples4rot' placeholder='90' style='width:110px'>"
             "</label></div><p class='muted'>Runs level1detect for both files, "

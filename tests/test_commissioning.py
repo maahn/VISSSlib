@@ -1,3 +1,4 @@
+import os
 import cv2
 import numpy as np
 import pytest
@@ -214,3 +215,68 @@ def test_settingsFromAcquisitionWithoutData(tmp_path):
     _, s = VISSSlib.commissioning.settingsFromAcquisition(str(visssYaml), write=False)
     assert s["visssGen"] == "visss2" and s["model"] == "M2050"
     assert "detectTimingGlitches" in s["dataFixes"]
+
+
+def test_alignCamerasRestartedRecording(tmp_path):
+    """A follower restart during the leader file must not block the check."""
+    import datetime
+    import shutil
+
+    from helpers import get_test_data_path, readTestSettings
+
+    readTestSettings("test_0.6/test_0.6.yaml")  # downloads data if missing
+    src = f"{get_test_data_path()}/test_0.6"
+    dst = tmp_path / "test_0.6"
+    shutil.copytree(f"{src}/rawdata", dst / "rawdata")
+    shutil.copy(f"{src}/test_0.6.yaml", dst)
+    day = dst / "rawdata/level0/visss11gb_visss_follower_S1143155/2026/01/10"
+    for ext in ["txt", "mkv", "jpg"]:
+        shutil.copy(
+            day / f"visss11gb_visss_follower_S1143155_20260110-083000_0.{ext}",
+            day / f"visss11gb_visss_follower_S1143155_20260110-083507_0.{ext}",
+        )
+    settings = str(dst / "test_0.6.yaml")
+    with pytest.raises(RuntimeError, match="still being recorded"):
+        VISSSlib.commissioning.alignCameras(
+            settings,
+            "20260110-083000",
+            "20260110-083000",
+            outDir=str(tmp_path / "out"),
+            now=datetime.datetime(2026, 1, 10, 8, 39),
+        )
+    res = VISSSlib.commissioning.alignCameras(
+        settings,
+        "20260110-083000",
+        "20260110-083000",
+        outDir=str(tmp_path / "out"),
+        seedKwargs=dict(minSamples4rot=10),
+        nBoot=10,
+    )
+    rot = res["rotate"]["20260110-083000"]["transformation"]
+    assert rot["camera_Ofz"] == pytest.approx(-20.3, abs=1)
+    # the extra follower file was not touched
+    config = VISSSlib.tools.readSettings(settings)
+    ff = VISSSlib.files.FindFiles("20260110", "follower", config)
+    assert len(ff.listFiles("level1detect")) == 1
+
+
+def test_level0Complete(tmp_path):
+    import datetime
+
+    from helpers import makeSyntheticConfig
+
+    config = makeSyntheticConfig(tmp_path)
+    ff = VISSSlib.files.FindFiles("20260110", "leader", config)
+    d = os.path.dirname(ff.fnamesPattern["level0txt"])
+    os.makedirs(d)
+    names = [
+        f"{d}/testcomputer_visss_leader_test_20260110-{t}_0.txt"
+        for t in ["083000", "084000"]
+    ]
+    for n in names:
+        open(n, "w").close()
+    now = datetime.datetime(2026, 1, 10, 8, 45)
+    assert VISSSlib.commissioning.level0Complete(names[0], config, now=now)
+    assert not VISSSlib.commissioning.level0Complete(names[1], config, now=now)
+    later = datetime.datetime(2026, 1, 10, 8, 51, 1)
+    assert VISSSlib.commissioning.level0Complete(names[1], config, now=later)

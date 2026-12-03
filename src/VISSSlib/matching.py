@@ -2460,6 +2460,7 @@ def _matchParticlesImpl(
     subset=None,
     maxIter=30,
     skipExisting=True,
+    followerFiles=None,
     _fallbackMode=False,
     _canFallback=False,
 ):
@@ -2512,6 +2513,10 @@ def _matchParticlesImpl(
         Maximum iterations for optimization (default is 30)
     skipExisting : bool, optional
         Whether to skip existing files (default is True)
+    followerFiles : list of str, optional
+        Follower level1detect files to match with. Default: all follower files
+        that overlap the leader file in time. Used for commissioning, where
+        exactly one leader and one follower file are compared.
 
     Returns
     -------
@@ -2698,6 +2703,11 @@ def _matchParticlesImpl(
             offsetSeconds=mosaicClockOffset,
         )
 
+    if followerFiles is not None:
+        fnames1F = list(followerFiles)
+        fnames1FRAW = [
+            files.FilenamesFromLevel(f, config).fname.level0txt for f in fnames1F
+        ]
     if len(fnames1FRAW) != len(fnames1F):
         log.error(tools.concat(f"no follower data for {fnameLv1Detect} processed YET"))
         log.error(tools.concat(fnames1F))
@@ -4107,6 +4117,7 @@ def manualRotationEstimate(
     minSamples4rot=90,
     minDMax4rot=None,
     returnResultOnly=True,
+    followerFiles=None,
 ):
     """
     Estimate camera rotation parameters through iterative particle matching.
@@ -4194,6 +4205,8 @@ def manualRotationEstimate(
             "rotate_err": current_rot_err,
             "nPoints": nPoints,
         }
+        if followerFiles is not None:
+            kwargs["followerFiles"] = followerFiles
 
         if i == 0:  # First iteration has special parameters
             kwargs.update(

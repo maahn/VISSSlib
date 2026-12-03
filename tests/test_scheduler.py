@@ -245,3 +245,81 @@ def test_schedulePage(ui):
             assert "Pause" in await r.text()
 
     asyncio.run(check())
+
+
+def _syncState(path, finished, bytes=1e6, result="ok", running=False):
+    with open(path, "w") as f:
+        json.dump(
+            {
+                "running": running,
+                "finished": finished,
+                "result": result,
+                "bytes": bytes,
+                "currentPath": "/data/../../etc",
+            },
+            f,
+        )
+
+
+def test_tickSyncStates(ui):
+    stateDir = os.path.join(ui["stateDir"], "syncstate")
+    os.makedirs(stateDir)
+    leader = os.path.join(stateDir, "leader_data@x.json")
+    follower = os.path.join(stateDir, "follower_data@x.json")
+    _schedule(
+        ui,
+        allow=["test_0.6"],
+        passTimes=["03:00"],
+        dryRun=False,
+        syncStates={
+            "test_0.6": [os.path.join(stateDir, "*_data@x.json")],
+            "unknown_v1": [leader],
+        },
+    )
+    jobs = mock.Mock()
+    jobs.active.return_value = []
+    now = D(2026, 11, 30, 12, 0)
+
+    # nothing there yet, failed run, run without data: no realtime steps
+    scheduler.tick(ui, now=now, jobs=jobs)
+    _syncState(leader, "2026-11-30T10:00:00+00:00", result="error")
+    _syncState(follower, "2026-11-30T10:00:00+00:00", bytes=0)
+    msgs = scheduler.tick(ui, now=now, jobs=jobs)
+    assert not any(m.startswith("sync") for m in msgs)
+    jobs.submit.assert_not_called()
+
+    _syncState(leader, "2026-11-30T11:00:00+00:00")
+    msgs = scheduler.tick(ui, now=now, jobs=jobs)
+    assert "sync test_0.6 2026-11-30T11:00:00+00:00: started realtime steps" in msgs
+    argv = jobs.submit.call_args[0][1]
+    assert argv[3] == "products.processRealtime"
+    assert argv[4].endswith("test_0.6.yaml") and argv[5:] == ["3", "--skip-existing"]
+    assert not any("unknown_v1" in m for m in msgs)
+    jobs.submit.reset_mock()
+
+    # same run again: nothing; still running job: retried later
+    assert not any(m.startswith("sync") for m in scheduler.tick(ui, now=now, jobs=jobs))
+    _syncState(follower, "2026-11-30T11:10:00+00:00")
+    jobs.active.return_value = [{"id": "x"}]
+    msgs = scheduler.tick(ui, now=now, jobs=jobs)
+    assert any("still running" in m for m in msgs)
+    jobs.active.return_value = []
+    msgs = scheduler.tick(ui, now=now, jobs=jobs)
+    assert "sync test_0.6 2026-11-30T11:10:00+00:00: started realtime steps" in msgs
+
+    # garbage and running syncs are ignored
+    with open(leader, "w") as f:
+        f.write("not json")
+    _syncState(follower, "2026-11-30T12:00:00+00:00", running=True)
+    jobs.submit.reset_mock()
+    scheduler.tick(ui, now=now, jobs=jobs)
+    jobs.submit.assert_not_called()
+
+
+def test_validateSyncStates():
+    s = dict(scheduler.SCHEDULE_DEFAULTS)
+    s["syncStates"] = {"a_v1": ["relative.json"]}
+    with pytest.raises(ValueError):
+        scheduler.validateSchedule(s)
+    s["syncStates"] = {"a_v1": ["/abs/*.json"]}
+    scheduler.validateSchedule(s)

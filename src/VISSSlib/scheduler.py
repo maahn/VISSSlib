@@ -67,6 +67,10 @@ SCHEDULE_DEFAULTS: dict[str, Any] = {
     # directory with <settings name>.transfer files written by the data
     # transfer (read only)
     "spoolDir": None,
+    # deployment name -> state JSON files (or glob patterns) written by the
+    # data sync (syncdata) after each run; a new finished run that copied
+    # data (result ok, bytes > 0) starts the realtime steps (read only)
+    "syncStates": {},
     # days handled after a transfer notification
     "realtimeDays": 3,
 }
@@ -115,6 +119,16 @@ def validateSchedule(s):
     for k in ["dryRun", "stopAtWindowEnd", "paused"]:
         if not isinstance(s[k], bool):
             raise ValueError(f"{k} must be true or false")
+    sync = s["syncStates"]
+    if not isinstance(sync, dict) or not all(
+        isinstance(k, str)
+        and isinstance(v, list)
+        and all(isinstance(f, str) and os.path.isabs(f) for f in v)
+        for k, v in sync.items()
+    ):
+        raise ValueError(
+            "syncStates must map deployment names to lists of absolute paths"
+        )
 
 
 def saveSchedule(uiSettings, s):
@@ -429,6 +443,65 @@ def _readSpool(path, deployments):
     return name, days
 
 
+def _readSyncState(path):
+    """
+    Time a sync run finished, if it copied data.
+
+    Reads a state JSON file of the data sync. The content is untrusted: only
+    ``finished`` (ISO time), ``result``, ``running`` and ``bytes`` are used.
+
+    Returns
+    -------
+    str or None
+        ``finished`` if the run is over, succeeded and copied data.
+    """
+    try:
+        with open(path, errors="replace") as f:
+            st = json.loads(f.read(100000))
+        finished = str(st["finished"])
+        datetime.datetime.fromisoformat(finished)
+        if st.get("running") or st.get("result") != "ok":
+            return None
+        if not float(st.get("bytes") or 0) > 0:
+            return None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return None
+    return finished
+
+
+def _syncFinished(patterns):
+    """Newest finished time (str) of the sync runs that copied data."""
+    newest = None
+    for pattern in patterns:
+        for path in sorted(glob.glob(pattern)):
+            t = _readSyncState(path)
+            if t is None:
+                continue
+            if newest is None or datetime.datetime.fromisoformat(
+                t
+            ) > datetime.datetime.fromisoformat(newest):
+                newest = t
+    return newest
+
+
+def _startRealtime(uiSettings, schedule, name, settingsFile, jobs):
+    jobs.submit(
+        f"realtime {name}",
+        [
+            uiSettings["python"],
+            "-m",
+            "VISSSlib",
+            "products.processRealtime",
+            settingsFile,
+            str(schedule["realtimeDays"]),
+            "--skip-existing",
+        ],
+        deployment=name,
+        kind="realtime",
+        executor="local",
+    )
+
+
 def tick(uiSettings, now=None, jobs=None):
     """
     One scheduler round; see the module documentation.
@@ -500,26 +573,30 @@ def tick(uiSettings, now=None, jobs=None):
             if jobs.active(deployment=name, kind="realtime"):
                 msgs.append(f"transfer {name}: realtime steps still running")
                 continue
-            case = str(schedule["realtimeDays"])
             if dry:
                 msgs.append(f"transfer {name} {days}: would run realtime steps{tag}")
                 continue
-            jobs.submit(
-                f"realtime {name}",
-                [
-                    uiSettings["python"],
-                    "-m",
-                    "VISSSlib",
-                    "products.processRealtime",
-                    deployments[name],
-                    case,
-                    "--skip-existing",
-                ],
-                deployment=name,
-                kind="realtime",
-                executor="local",
-            )
+            _startRealtime(uiSettings, schedule, name, deployments[name], jobs)
             msgs.append(f"transfer {name} {days}: started realtime steps")
+
+    # 2b. state files of the data sync
+    syncState = state.setdefault("sync", {})
+    for name, patterns in schedule["syncStates"].items():
+        if name not in deployments:
+            continue
+        finished = _syncFinished(patterns)
+        if finished is None or syncState.get(name) == finished:
+            continue
+        if jobs.active(deployment=name, kind="realtime"):
+            # not marked as seen: retried at the next tick
+            msgs.append(f"sync {name} {finished}: realtime steps still running")
+            continue
+        syncState[name] = finished
+        if dry:
+            msgs.append(f"sync {name} {finished}: would run realtime steps{tag}")
+            continue
+        _startRealtime(uiSettings, schedule, name, deployments[name], jobs)
+        msgs.append(f"sync {name} {finished}: started realtime steps")
 
     # 3. workers of the scheduled queue
     window = inWindow(schedule, now)

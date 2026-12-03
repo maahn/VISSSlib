@@ -141,6 +141,15 @@ changing it never rewrites the crontab. Each tick:
   steps (``products.processRealtime``) run for the last ``realtimeDays``
   days. The file content is not trusted: only a known settings name and
   ``YYYYMMDD`` days are used.
+* reads the **state files of the data sync** listed under ``syncStates``
+  (deployment name -> absolute paths or glob patterns of the JSON files the
+  sync writes after each run, e.g. ``/home/drops/syncdata/state/visss1_*_data@eri2.json``).
+  When the newest run that finished with ``result: ok`` and copied data
+  (``bytes > 0``) is newer than the last one seen, the realtime steps run as
+  above. Only ``finished``, ``result``, ``running`` and ``bytes`` are read.
+  While a realtime job of the deployment still runs, the run is picked up at
+  a later tick. This replaces a cron line running ``processRealtime``
+  (e.g. ``visss_wrapper_drops.sh``) for that deployment.
 
 ``dryRun: true`` (the default) only logs these decisions and makes the pass
 report what it would do; nothing is processed, queued or started. All

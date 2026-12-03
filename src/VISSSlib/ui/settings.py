@@ -5,8 +5,9 @@ import fnmatch
 import glob
 import os
 import sys
+from typing import Any
 
-DEFAULTS = {
+DEFAULTS: dict[str, Any] = {
     # "local": jobs run as local processes; "slurm": jobs are sent to sbatch
     "mode": "local",
     # state (job records, logs, status snapshot, login); keep on a local disk

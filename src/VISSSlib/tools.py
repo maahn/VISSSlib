@@ -19,6 +19,7 @@ import zipfile
 import zlib
 from copy import deepcopy
 from functools import wraps
+from typing import Any
 
 import numba
 import numpy as np
@@ -72,7 +73,7 @@ def _allDoneParents(camera, config):
 # alongside this comment), leaving the DAG orchestrator (products.py)
 # correctly regenerating a command that the processing function itself
 # then immediately skips again, forever.
-LEVEL_REGISTRY = {
+LEVEL_REGISTRY: dict[str, dict[str, Any]] = {
     "level0": {
         "parents": lambda camera, config: [],
         "command": ("none",),

@@ -6,6 +6,7 @@ import os
 import re
 import time
 import uuid
+from typing import Any
 
 from . import executor as executorModule
 
@@ -115,7 +116,7 @@ class JobManager:
         now = datetime.datetime.now()
         jobId = f"{now:%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
         exe = self.executor(executor or self.uiSettings["mode"])
-        job = dict(
+        job: dict[str, Any] = dict(
             id=jobId,
             name=name,
             deployment=deployment,

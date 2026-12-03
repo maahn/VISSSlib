@@ -33,14 +33,18 @@ python-version = "3.11"
 [tool.ty.src]
 include = [
     "src/VISSSlib/reprocess.py",
+    "src/VISSSlib/scheduler.py",
+    "src/VISSSlib/status.py",
     "src/VISSSlib/ui/__init__.py",
     "src/VISSSlib/ui/align.py",
     "src/VISSSlib/ui/app.py",
     "src/VISSSlib/ui/auth.py",
     "src/VISSSlib/ui/configedit.py",
     "src/VISSSlib/ui/executor.py",
+    "src/VISSSlib/ui/jobs.py",
     "src/VISSSlib/ui/process.py",
     "src/VISSSlib/ui/schedule.py",
+    "src/VISSSlib/ui/settings.py",
     "src/VISSSlib/ui/theme.py",
     "tests/test_typecheck.py",
 ]

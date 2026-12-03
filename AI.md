@@ -72,8 +72,6 @@ Rules:
   module to the allowlist only when it already passes or needs only small fixes.
 - Never remove a file from the allowlist to make the test pass. Fix the error, or use a
   targeted `# ty: ignore[rule]` with a short reason.
-- Known to fail and therefore not listed yet: `ui/jobs.py`, `ui/settings.py`,
-  `scheduler.py`, `status.py`. Most of the errors are untyped config dicts.
 
 Build the docs (Sphinx, autodoc + `sphinx-argparse` for the CLI reference):
 

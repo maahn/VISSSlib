@@ -30,6 +30,7 @@ import re
 import shlex
 import subprocess
 import sys
+from typing import Any
 
 from loguru import logger as log
 
@@ -37,7 +38,7 @@ from . import tools
 
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
-SCHEDULE_DEFAULTS = {
+SCHEDULE_DEFAULTS: dict[str, Any] = {
     # log decisions only; no pass processing, queueing or workers
     "dryRun": True,
     # times of the nightly pass (local time, HH:MM)
@@ -241,7 +242,7 @@ def runPass(settings, lookback, queue, dryRun=True, resultFile=None):
     config = tools.readSettings(settings)
     case = str(lookback)  # number of days or YYYYMMDD-YYYYMMDD
     started = datetime.datetime.now()
-    res = dict(
+    res: dict[str, Any] = dict(
         settings=settings,
         lookback=lookback,
         dryRun=dryRun,

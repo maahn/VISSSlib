@@ -51,6 +51,30 @@ Each test reads its config via `readTestSettings("test_X.Y/testtmp_X.Y.yaml")`, 
 Formatting uses `black` (line-length 88, see `pyproject.toml`); there's no separate lint
 config.
 
+### Type checking (ty)
+
+Type checking uses [ty](https://docs.astral.sh/ty/). Adoption is gradual: **only new
+code is type checked**. `ty` checks only the files listed in the opt-in allowlist
+`[tool.ty.src] include` in `pyproject.toml`. `tests/test_typecheck.py` (marked `unit`)
+runs `ty check` as part of `pytest`, so a type error in a listed file fails the test
+suite. If `ty` is not installed, the test is skipped.
+
+```bash
+ty check            # checks the allowlist only
+pytest tests/test_typecheck.py
+```
+
+Rules:
+- New modules: write them with type hints and add them to the allowlist.
+- New functions in existing, unlisted modules: add type hints, but don't add the
+  module to the allowlist until the whole module passes.
+- Don't rewrite or annotate existing untyped code just to satisfy `ty`. Add a legacy
+  module to the allowlist only when it already passes or needs only small fixes.
+- Never remove a file from the allowlist to make the test pass. Fix the error, or use a
+  targeted `# ty: ignore[rule]` with a short reason.
+- Known to fail and therefore not listed yet: `ui/jobs.py`, `ui/settings.py`,
+  `scheduler.py`, `status.py`. Most of the errors are untyped config dicts.
+
 Build the docs (Sphinx, autodoc + `sphinx-argparse` for the CLI reference):
 
 ```bash

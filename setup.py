@@ -55,6 +55,7 @@ setuptools.setup(
         "pangaeapy",
         "task-queue",
         "pytest",
+        "ty",
         "loguru",
     ],
     extras_require={"ui": ["aiohttp"]},

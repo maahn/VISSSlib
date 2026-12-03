@@ -24,3 +24,23 @@ venv = ''
 markers = [
     "unit: fast tests with no network access and no downloaded sample data (synthetic fixtures only)",
 ]
+
+# Type checking with ty (https://docs.astral.sh/ty/). Opt-in allowlist: only the
+# files listed here are checked. Add new modules here; see AI.md "Type checking".
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.src]
+include = [
+    "src/VISSSlib/reprocess.py",
+    "src/VISSSlib/ui/__init__.py",
+    "src/VISSSlib/ui/align.py",
+    "src/VISSSlib/ui/app.py",
+    "src/VISSSlib/ui/auth.py",
+    "src/VISSSlib/ui/configedit.py",
+    "src/VISSSlib/ui/executor.py",
+    "src/VISSSlib/ui/process.py",
+    "src/VISSSlib/ui/schedule.py",
+    "src/VISSSlib/ui/theme.py",
+    "tests/test_typecheck.py",
+]

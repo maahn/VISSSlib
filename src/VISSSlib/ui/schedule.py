@@ -1,4 +1,4 @@
-"""Schedule tab: nightly pass, worker window, transfer notifications, cron."""
+"""Schedule tab: nightly pass, worker window, data sync state files, cron."""
 
 import asyncio
 import datetime
@@ -138,11 +138,16 @@ def _settingsForm(ui, s):
             "Stop leasing new tasks at the end of the window",
         )
         + "</div></div>"
-        "<div class='panel'><h2 style='margin-top:0'>Transfer notifications</h2>"
-        "<div class='grid'><label class='field' style='grid-column:span 2'>"
-        "<span>Spool directory</span><input name='spoolDir' "
-        f"value='{esc(s['spoolDir'] or '')}' placeholder='/projekt6/ag_maahn/"
-        "visss_spool'></label>"
+        "<div class='panel'><h2 style='margin-top:0'>Data sync</h2>"
+        "<p class='muted'>Realtime steps run after a sync that copied data. "
+        "State files (<code>syncStates</code>, edit in the YAML below): "
+        + (
+            "; ".join(
+                f"{esc(n)}: {esc(', '.join(f))}" for n, f in s["syncStates"].items()
+            )
+            or "none"
+        )
+        + "</p><div class='grid'>"
         + _num("realtimeDays", s["realtimeDays"], "Days handled", "days")
         + "</div></div>"
         "<div class='panel'><h2 style='margin-top:0'>Deployments</h2>"
@@ -288,7 +293,6 @@ def _fromForm(ui, data):
     s["window"]["start"] = data.get("windowStart", "")[:5]
     s["window"]["end"] = data.get("windowEnd", "")[:5]
     s["window"]["days"] = [d for d in scheduler.WEEKDAYS if d in data.getall("day", [])]
-    s["spoolDir"] = data.get("spoolDir", "").strip() or None
     allow, deny = [], []
     for name, live in _allDeployments(ui).items():
         on = bool(data.get(f"dep:{name}"))

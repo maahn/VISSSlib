@@ -109,9 +109,7 @@ def test_tickDryRun(ui):
         ui,
         allow=["test_0.6"],
         passTimes=["03:00"],
-        spoolDir=os.path.join(ui["stateDir"], "spool"),
     )
-    os.makedirs(os.path.join(ui["stateDir"], "spool"))
     jobs = mock.Mock()
     jobs.active.return_value = []
     queue = ui["queues"]["scheduled"]
@@ -124,18 +122,10 @@ def test_tickDryRun(ui):
     scheduler.tick(ui, now=D(2026, 11, 30, 3, 10), jobs=jobs)
     jobs.submit.assert_not_called()  # slot already done
 
-    with open(os.path.join(ui["stateDir"], "spool", "test_0.6.transfer"), "w") as f:
-        f.write("test_0.6.yaml 20260110 ../../etc/passwd\n")
-    with open(os.path.join(ui["stateDir"], "spool", "evil.transfer"), "w") as f:
-        f.write("x\n")
     open(os.path.join(queue, "queue", "0--a.json"), "w").write("{}")
     msgs = scheduler.tick(ui, now=D(2026, 11, 30, 4, 0), jobs=jobs)
-    assert "transfer test_0.6 ['20260110']: would run realtime steps [dry run]" in msgs
-    assert not any("evil" in m for m in msgs)
     assert any("would start 1" in m for m in msgs)
     jobs.submit.assert_not_called()
-    msgs = scheduler.tick(ui, now=D(2026, 11, 30, 4, 5), jobs=jobs)
-    assert not any("transfer" in m for m in msgs)
 
     msgs = scheduler.tick(ui, now=D(2026, 11, 30, 12, 0), jobs=jobs)
     assert "would create STOP (window end) [dry run]" in msgs
@@ -220,7 +210,6 @@ def test_schedulePage(ui):
                 "windowStart": "19:00",
                 "windowEnd": "06:00",
                 "day": "mon",
-                "spoolDir": "",
                 "dep:test_0.6": "on",
                 "lookback:test_0.6": "7",
             }

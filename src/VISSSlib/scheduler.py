@@ -1,5 +1,5 @@
 """
-Scheduled processing: nightly pass, worker window and transfer notifications.
+Scheduled processing: nightly pass, worker window and data sync state files.
 
 One cron line runs :func:`tick` every few minutes. Each tick reads the
 schedule (``<stateDir>/schedule.yaml``, edited in the UI) and decides whether
@@ -10,8 +10,8 @@ to
   ``scheduled`` queue),
 * start workers for the ``scheduled`` queue (only inside the time window, up
   to ``maxWorkers``), and stop them at the end of the window,
-* run the cheap steps for a deployment after a data transfer was announced
-  in the spool directory.
+* run the cheap steps for a deployment after the data sync copied new data
+  (its state files, ``syncStates``).
 
 With ``dryRun: true`` (the default) nothing is processed, queued or started:
 the pass only reports what it would do and the tick only logs its decisions.
@@ -64,14 +64,11 @@ SCHEDULE_DEFAULTS: dict[str, Any] = {
     "stopAtWindowEnd": True,
     # no new workers, running workers stop leasing
     "paused": False,
-    # directory with <settings name>.transfer files written by the data
-    # transfer (read only)
-    "spoolDir": None,
     # deployment name -> state JSON files (or glob patterns) written by the
     # data sync (syncdata) after each run; a new finished run that copied
     # data (result ok, bytes > 0) starts the realtime steps (read only)
     "syncStates": {},
-    # days handled after a transfer notification
+    # days handled after a data sync
     "realtimeDays": 3,
 }
 
@@ -97,6 +94,7 @@ def loadSchedule(uiSettings):
         with open(path) as f:
             user = yaml.safe_load(f) or {}
         window = user.pop("window", None) or {}
+        user.pop("spoolDir", None)  # removed, replaced by syncStates
         s.update(user)
         s["window"].update(window)
     return s
@@ -386,7 +384,7 @@ def _loadState(uiSettings):
         with open(_stateFile(uiSettings)) as f:
             return json.load(f)
     except (OSError, ValueError):
-        return {"passes": {}, "spool": {}, "lastPass": None, "lastWorkerCheck": None}
+        return {"passes": {}, "sync": {}, "lastPass": None, "lastWorkerCheck": None}
 
 
 def _saveState(uiSettings, state):
@@ -423,24 +421,6 @@ def tailLog(uiSettings, nBytes=20000):
     except OSError:
         return ""
     return text.split("\n", 1)[1] if len(text) >= nBytes else text
-
-
-def _readSpool(path, deployments):
-    """
-    Parse a .transfer file. The content is untrusted: only a known settings
-    name and YYYYMMDD days are accepted.
-    """
-    name = os.path.basename(path)[: -len(".transfer")]
-    if name not in deployments:
-        return None, []
-    days = []
-    try:
-        with open(path, errors="replace") as f:
-            text = f.read(10000)
-        days = sorted(set(re.findall(r"\b(20[0-9]{6})\b", text)))
-    except OSError:
-        pass
-    return name, days
 
 
 def _readSyncState(path):
@@ -559,27 +539,7 @@ def tick(uiSettings, now=None, jobs=None):
         state["lastPass"] = now.isoformat()
         msgs.append(f"pass {slot}: started for {', '.join(started) or 'nobody'}{tag}")
 
-    # 2. transfer notifications
-    spool = schedule["spoolDir"]
-    if spool and os.path.isdir(spool):
-        for path in sorted(glob.glob(os.path.join(spool, "*.transfer"))):
-            name, days = _readSpool(path, deployments)
-            if name is None:
-                continue
-            mtime = os.path.getmtime(path)
-            if state["spool"].get(name, 0) >= mtime:
-                continue
-            state["spool"][name] = mtime
-            if jobs.active(deployment=name, kind="realtime"):
-                msgs.append(f"transfer {name}: realtime steps still running")
-                continue
-            if dry:
-                msgs.append(f"transfer {name} {days}: would run realtime steps{tag}")
-                continue
-            _startRealtime(uiSettings, schedule, name, deployments[name], jobs)
-            msgs.append(f"transfer {name} {days}: started realtime steps")
-
-    # 2b. state files of the data sync
+    # 2. state files of the data sync
     syncState = state.setdefault("sync", {})
     for name, patterns in schedule["syncStates"].items():
         if name not in deployments:

@@ -42,7 +42,8 @@ pytest tests/test_products.py::TestProducts::test_processAll
 
 There is no `pytest.ini`/`pyproject` test config and no CI workflow in this repo — plain
 `pytest` defaults apply. Most tests (see `tests/helpers.py`) work against real sample data
-that is lazily downloaded from a Uni Leipzig cloud share into `tests/data/` the first time
+that is lazily downloaded from a GitHub release asset (`testdata-vX.Y`, URL and SHA-256 in
+`tests/helpers.py`) into `tests/data/` the first time
 it's needed, so the first test run requires network access and takes noticeably longer.
 Each test reads its config via `readTestSettings("test_X.Y/testtmp_X.Y.yaml")`, which points
 `tmpPath`/`fileQueue` at a per-hostname scratch dir under `tests/data/`; tests generally

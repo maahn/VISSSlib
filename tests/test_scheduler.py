@@ -168,6 +168,7 @@ def test_cron(ui, tmp_path):
     lines = scheduler.cronLines(ui)
     assert all(scheduler.CRON_TAG in l for l in lines)
     assert "scheduler.tick --ui-settings" in lines[0]
+    assert "* umask 002; " in lines[0] and "(umask 002; nohup " in lines[1]
     with (
         mock.patch.object(
             scheduler,
@@ -179,7 +180,7 @@ def test_cron(ui, tmp_path):
         scheduler.installCron(ui)
     written = run.call_args[1]["input"].splitlines()
     assert written[0] == "0 1 * * * other" and len(written) == 3
-    assert "old" not in run.call_args[1]["input"]
+    assert "x # VISSS-UI old" not in run.call_args[1]["input"]
 
 
 def test_schedulePage(ui):

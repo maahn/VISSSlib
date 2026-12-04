@@ -676,13 +676,16 @@ def cronLines(uiSettings, everyMinutes=10):
     py = shlex.quote(uiSettings["python"])
     ui = shlex.quote(uiSettings["_file"])
     state = uiSettings["stateDir"]
+    # new files group-writable, also for the UI the watchdog starts and the
+    # jobs it starts (cron's own umask is not under our control)
+    um = f"umask {uiSettings['umask']}; " if uiSettings.get("umask") else ""
     tickLog = shlex.quote(os.path.join(state, "cron_tick.log"))
     uiLog = shlex.quote(os.path.join(state, "ui.log"))
     return [
-        f"*/{everyMinutes} * * * * {py} -m VISSSlib scheduler.tick "
+        f"*/{everyMinutes} * * * * {um}{py} -m VISSSlib scheduler.tick "
         f"--ui-settings {ui} >> {tickLog} 2>&1 {CRON_TAG} tick",
         f"*/{everyMinutes} * * * * pgrep -f 'VISSSlib ui --ui-settings {uiSettings['_file']}' "
-        f">/dev/null || (nohup {py} -m VISSSlib ui --ui-settings {ui} >> {uiLog} 2>&1 &) "
+        f">/dev/null || ({um}nohup {py} -m VISSSlib ui --ui-settings {ui} >> {uiLog} 2>&1 &) "
         f"{CRON_TAG} watchdog",
     ]
 

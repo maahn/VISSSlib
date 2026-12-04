@@ -4,6 +4,7 @@ import copy
 import fnmatch
 import glob
 import os
+import re
 import sys
 from typing import Any
 
@@ -29,6 +30,9 @@ DEFAULTS: dict[str, Any] = {
     "statusDays": 30,
     # nice value for local jobs
     "localNice": 10,
+    # umask of all jobs and of the cron lines, so that new files are group
+    # writable (quote it: an unquoted 002 is read as a number by YAML)
+    "umask": "002",
     # task queues; must be on a file system the workers see (SLURM: shared).
     # default: <stateDir>/queues/<name>
     "queues": {"reprocess": None, "scheduled": None},
@@ -82,6 +86,14 @@ def load(path=None, **overrides):
             s[k] = v
     if s["mode"] not in ["local", "slurm"]:
         raise ValueError(f"mode must be local or slurm, not {s['mode']}")
+    if s["umask"] in (None, ""):
+        s["umask"] = ""
+    else:
+        if isinstance(s["umask"], int):  # unquoted 002 in YAML: octal number
+            s["umask"] = format(s["umask"], "03o")
+        if not re.fullmatch(r"[0-7]{3,4}", str(s["umask"])):
+            raise ValueError(f"umask must be octal like '002', not {s['umask']!r}")
+        s["umask"] = str(s["umask"])
     if isinstance(s["configs"], str):
         s["configs"] = [s["configs"]]
     stateDir = os.path.expanduser(s["stateDir"])

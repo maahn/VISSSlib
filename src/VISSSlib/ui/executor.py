@@ -11,9 +11,19 @@ import signal
 import subprocess
 
 
-def _wrapped(argv, rcFile):
-    """Shell command that runs argv and writes the exit code to rcFile."""
-    return f"{shlex.join(argv)}; echo $? > {shlex.quote(rcFile)}"
+#: umask of jobs: new files are group-writable (shared data directories)
+DEFAULT_UMASK = "002"
+
+
+def _wrapped(argv, rcFile, umask=DEFAULT_UMASK):
+    """Shell command that runs argv and writes the exit code to rcFile.
+
+    The command starts with ``umask <umask>`` (not if ``umask`` is empty),
+    so jobs write group-writable files whatever the umask of the process
+    that started them (cron, a service, an ssh session) is.
+    """
+    prefix = f"umask {umask}; " if umask else ""
+    return f"{prefix}{shlex.join(argv)}; echo $? > {shlex.quote(rcFile)}"
 
 
 def _readRc(rcFile):
@@ -55,11 +65,12 @@ class LocalExecutor(Executor):
 
     kind = "local"
 
-    def __init__(self, nice=10):
+    def __init__(self, nice=10, umask=DEFAULT_UMASK):
         self.nice = nice
+        self.umask = umask
 
     def submit(self, argv, name, logFile, rcFile, cwd=None):
-        cmd = ["sh", "-c", _wrapped(argv, rcFile)]
+        cmd = ["sh", "-c", _wrapped(argv, rcFile, self.umask)]
         if self.nice:
             cmd = ["nice", "-n", str(self.nice)] + cmd
         with open(logFile, "ab") as log:
@@ -116,13 +127,22 @@ class SlurmExecutor(Executor):
         Passed to sbatch.
     extraArgs : list of str, optional
         Further sbatch arguments.
+    umask : str, optional
+        umask set at the start of the job (default :data:`DEFAULT_UMASK`).
     """
 
     kind = "slurm"
 
     def __init__(
-        self, partition=None, cpusPerTask=1, nice=None, timeLimit=None, extraArgs=()
+        self,
+        partition=None,
+        cpusPerTask=1,
+        nice=None,
+        timeLimit=None,
+        extraArgs=(),
+        umask=DEFAULT_UMASK,
     ):
+        self.umask = umask
         self.partition = partition
         self.cpusPerTask = cpusPerTask
         self.nice = nice
@@ -143,7 +163,7 @@ class SlurmExecutor(Executor):
         if cwd:
             args.append(f"--chdir={cwd}")
         args += self.extraArgs
-        args.append(f"--wrap={_wrapped(argv, rcFile)}")
+        args.append(f"--wrap={_wrapped(argv, rcFile, self.umask)}")
         return args
 
     def submit(self, argv, name, logFile, rcFile, cwd=None):
@@ -179,7 +199,11 @@ def fromSettings(uiSettings, kind=None):
     """Executor for ``kind`` (default: the UI mode)."""
     kind = kind or uiSettings["mode"]
     if kind == "local":
-        return LocalExecutor(nice=uiSettings["localNice"])
+        return LocalExecutor(
+            nice=uiSettings["localNice"], umask=uiSettings.get("umask", DEFAULT_UMASK)
+        )
     if kind == "slurm":
-        return SlurmExecutor(**uiSettings["slurm"])
+        return SlurmExecutor(
+            **uiSettings["slurm"], umask=uiSettings.get("umask", DEFAULT_UMASK)
+        )
     raise ValueError(f"unknown executor {kind}")

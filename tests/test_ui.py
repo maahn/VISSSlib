@@ -190,7 +190,9 @@ def test_slurmExecutor(tmp_path):
     args = exe.sbatchArgs(["python", "-m", "VISSSlib", "x y"], "n", "l.log", "r.rc")
     assert args[:2] == ["sbatch", "--parsable"]
     assert "--partition=pq2" in args and "--nice=10000" in args
-    assert args[-1] == "--wrap=python -m VISSSlib 'x y'; echo $? > r.rc"
+    assert args[-1] == "--wrap=umask 002; python -m VISSSlib 'x y'; echo $? > r.rc"
+    args = executor.SlurmExecutor(umask="").sbatchArgs(["true"], "n", "l", "r.rc")
+    assert args[-1] == "--wrap=true; echo $? > r.rc"
     run_ = mock.Mock(return_value=mock.Mock(stdout="12345;cluster\n"))
     with mock.patch.object(executor.subprocess, "run", run_):
         assert exe.submit(["true"], "n", "l", str(tmp_path / "rc")) == "12345"

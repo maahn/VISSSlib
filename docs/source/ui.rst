@@ -56,6 +56,7 @@ All keys are optional (defaults in :mod:`VISSSlib.ui.settings`)::
     workers: 2                  # workers per reprocess job
     localJobs: null             # processes per local worker
     localNice: 10
+    umask: "002"               # jobs and cron lines: new files group-writable (quote it)
     slurm:
       partition: pq2
       cpusPerTask: 1

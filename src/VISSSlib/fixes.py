@@ -411,7 +411,7 @@ def makeCaptureTimeEven(datF, config, dim="capture_time"):
         return datF
 
     if dim in ["fpid", "pid"]:
-        unqiue, uniqueII = np.unique(datF.capture_time, return_index=True)
+        unique, uniqueII = np.unique(datF.capture_time, return_index=True)
         datF4slope = datF.isel(**{dim: uniqueII})
     else:
         datF4slope = datF

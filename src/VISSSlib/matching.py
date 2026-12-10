@@ -1435,7 +1435,7 @@ def doMatchSlicer(
     minProp=1e-10,
     maxMatches=100,
     minNumber4Stats=10,
-    chunckSize=700,
+    chunkSize=700,
     testing=False,
 ):
     """
@@ -1465,7 +1465,7 @@ def doMatchSlicer(
         Maximum number of matches to consider (default is 100)
     minNumber4Stats : int, optional
         Minimum number of samples for statistics (default is 10)
-    chunckSize : int, optional
+    chunkSize : int, optional
         Size of data chunks (default is 700)
     testing : bool, optional
         Whether to generate test plots (default is False)
@@ -1479,7 +1479,7 @@ def doMatchSlicer(
     from tqdm import tqdm
 
     # short cut for small data sets
-    if (len(leader1D.fpid) < chunckSize) or (len(follower1D.fpid) < chunckSize):
+    if (len(leader1D.fpid) < chunkSize) or (len(follower1D.fpid) < chunkSize):
         if testing:
             follower1D = tools.cutFollowerToLeader(
                 leader1D, follower1D, gracePeriod=0.01
@@ -1509,7 +1509,7 @@ def doMatchSlicer(
     indexOffset = 0
 
     JJs = np.linspace(
-        0, len(leader1D.fpid), len(leader1D.fpid) // chunckSize + 1, dtype=int
+        0, len(leader1D.fpid), len(leader1D.fpid) // chunkSize + 1, dtype=int
     )
 
     log.info(tools.concat(f"slicing data into {len(JJs)-1} pieces"))
@@ -2010,7 +2010,7 @@ def _refineRotationIteration(
             config,
             rotate,
             ptpTime,
-            chunckSize=1e6,
+            chunkSize=1e6,
             testing=testing,
         )
         if res[0] is None:
@@ -2104,7 +2104,7 @@ def _finalizeSegmentMatch(
     delta,
     config,
     ptpTime,
-    chunckSize,
+    chunkSize,
     testing,
     dataTruncated4rot,
     doRot,
@@ -2164,7 +2164,7 @@ def _finalizeSegmentMatch(
         config,
         rotate_final,
         ptpTime,
-        chunckSize=chunckSize,
+        chunkSize=chunkSize,
         testing=testing,
     )
 
@@ -2202,7 +2202,7 @@ def _matchSegments(
     rotate_err_final,
     sigma,
     y_cov_diag,
-    chunckSize,
+    chunkSize,
     rotationOnly,
     nPoints,
     nSamples4rot,
@@ -2376,7 +2376,7 @@ def _matchSegments(
             delta,
             config,
             ptpTime,
-            chunckSize,
+            chunkSize,
             testing,
             dataTruncated4rot,
             doRot,
@@ -2442,7 +2442,7 @@ def _matchParticlesImpl(
     config,
     y_cov_diag=1.65**2,
     version=__version__,
-    chunckSize=1000,
+    chunkSize=1000,
     rotate="config",
     rotate_err="config",
     maxDiffMs="config",
@@ -2477,7 +2477,7 @@ def _matchParticlesImpl(
         Observation covariance diagonal (default is 1.65**2)
     version : str, optional
         Version string (default is __version__)
-    chunckSize : int, optional
+    chunkSize : int, optional
         Size of data chunks (default is 1000)
     rotate : dict or str, optional
         Initial rotation parameters or "config" (default is "config")
@@ -3043,7 +3043,7 @@ def _matchParticlesImpl(
             rotate_err_final,
             sigma,
             y_cov_diag,
-            chunckSize,
+            chunkSize,
             rotationOnly,
             nPoints,
             nSamples4rot,
@@ -3465,7 +3465,7 @@ def createMetaRotation(
     skipExisting=True,
     version=__version__,
     y_cov_diag=1.65**2,
-    chunckSize=1000,
+    chunkSize=1000,
     rotate="config",
     rotate_err="config",
     maxDiffMs="config",
@@ -3497,7 +3497,7 @@ def createMetaRotation(
         Version string (default is __version__)
     y_cov_diag : float, optional
         Observation covariance diagonal (default is 1.65**2)
-    chunckSize : int, optional
+    chunkSize : int, optional
         Size of data chunks (default is 1000)
     rotate : dict or str, optional
         Initial rotation parameters or "config" (default is "config")
@@ -3895,7 +3895,7 @@ def createMetaRotation(
                     fname1L,
                     config,
                     y_cov_diag=y_cov_diag,
-                    chunckSize=chunckSize,
+                    chunkSize=chunkSize,
                     rotate=rotate_default,
                     rotate_err=rotate_err_default,
                     maxDiffMs=maxDiffMs,
@@ -4070,7 +4070,7 @@ def createMetaRotation(
             skipExisting=skipExisting,
             version=version,
             y_cov_diag=y_cov_diag,
-            chunckSize=chunckSize,
+            chunkSize=chunkSize,
             rotate=rotate_default,
             rotate_err=rotate_err_default,
             maxDiffMs=maxDiffMs,
@@ -4364,7 +4364,7 @@ def manualRotationEstimate(
             kwargs.update(
                 {
                     "maxDiffMs": "config",
-                    "chunckSize": 1000,
+                    "chunkSize": 1000,
                     "minSamples4rot": minSamples4rot,
                     "minDMax4rot": minSize,
                     "singleParticleFramesOnly": True,

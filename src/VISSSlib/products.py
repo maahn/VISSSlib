@@ -482,41 +482,41 @@ class DataProduct(object):
             else:
                 f1 = files.FilenamesFromLevel(pName, self.config)
             outFile = f1.fname[self.level]
-            exisiting = glob.glob(f"{outFile}*")
+            existing = glob.glob(f"{outFile}*")
 
             badReason = self._badDataReason(f1.case)
             if badReason is not None:
-                if len(exisiting) >= 1 and all(
-                    e.endswith(".broken.txt") for e in exisiting
+                if len(existing) >= 1 and all(
+                    e.endswith(".broken.txt") for e in existing
                 ):
                     continue  # already marked
                 commands.append(self._badDataCommand(badReason, outFile))
                 continue
 
-            if (len(exisiting) >= 1) and (extraOrigin is not None):
+            if (len(existing) >= 1) and (extraOrigin is not None):
                 extraOlder = os.path.getmtime(
                     self.fn.listFilesExt(extraOrigin)[0]
-                ) < os.path.getmtime(exisiting[0])
+                ) < os.path.getmtime(existing[0])
             else:
                 extraOlder = True
 
-            if (len(exisiting) >= 1) and (minMtime is not None):
-                pastBreakpoint = os.path.getmtime(exisiting[0]) >= minMtime
+            if (len(existing) >= 1) and (minMtime is not None):
+                pastBreakpoint = os.path.getmtime(existing[0]) >= minMtime
             else:
                 pastBreakpoint = True
 
             if (
                 skipExisting
-                and (len(exisiting) >= 1)
-                and (os.path.getmtime(pName) < os.path.getmtime(exisiting[0]))
+                and (len(existing) >= 1)
+                and (os.path.getmtime(pName) < os.path.getmtime(existing[0]))
                 and extraOlder
                 and pastBreakpoint
             ):
-                log.debug(f"{self.relatives} skip existing {exisiting[0]}")
+                log.debug(f"{self.relatives} skip existing {existing[0]}")
                 continue
 
-            if len(exisiting) > 1:
-                for ex in exisiting:
+            if len(existing) > 1:
+                for ex in existing:
                     os.remove(ex)
                     log.warning(f"too many files, removed {ex}")
 
@@ -564,16 +564,16 @@ class DataProduct(object):
 
         if self.level in files.dailyLevels:
             outFile = self.fn.fnamesDaily[self.level]
-            exisiting = glob.glob(f"{outFile}*")
+            existing = glob.glob(f"{outFile}*")
             badReason = self._badDataReason(self.case)
             if badReason is not None:
-                if len(exisiting) >= 1 and all(
-                    e.endswith(".broken.txt") for e in exisiting
+                if len(existing) >= 1 and all(
+                    e.endswith(".broken.txt") for e in existing
                 ):
                     return []  # already marked
                 return [self._badDataCommand(badReason, outFile)]
-            if skipExisting and (len(exisiting) >= 1) and (self._upToDateWithParents):
-                log.info(f"{self.relatives} skip existing {exisiting[0]}")
+            if skipExisting and (len(existing) >= 1) and (self._upToDateWithParents):
+                log.info(f"{self.relatives} skip existing {existing[0]}")
                 return []
         else:
             # levels like metaFrames: one CLI call covers a whole day (via

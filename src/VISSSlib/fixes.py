@@ -355,7 +355,7 @@ def delayedClockReset(metaDat, config):
         assert len(resetII) == 1, "len(resetII) %i" % len(resetII)
         resetII = resetII[0]  # +1 already applied by pandas!
         assert resetII < 20, (
-            "time jump usually occures within first few frames %i" % resetII
+            "time jump usually occurs within first few frames %i" % resetII
         )
 
         if (metaDat.capture_id.diff()[1 : resetII + 1] < 0).any():

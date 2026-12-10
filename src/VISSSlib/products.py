@@ -512,7 +512,7 @@ class DataProduct(object):
                 and extraOlder
                 and pastBreakpoint
             ):
-                log.debug(f"{self.relatives} skip exisiting {exisiting[0]}")
+                log.debug(f"{self.relatives} skip existing {exisiting[0]}")
                 continue
 
             if len(exisiting) > 1:
@@ -573,7 +573,7 @@ class DataProduct(object):
                     return []  # already marked
                 return [self._badDataCommand(badReason, outFile)]
             if skipExisting and (len(exisiting) >= 1) and (self._upToDateWithParents):
-                log.info(f"{self.relatives} skip exisiting {exisiting[0]}")
+                log.info(f"{self.relatives} skip existing {exisiting[0]}")
                 return []
         else:
             # levels like metaFrames: one CLI call covers a whole day (via
@@ -593,7 +593,7 @@ class DataProduct(object):
                 and (self.fn.nMissing(self.level) == 0)
                 and (self._upToDateWithParents)
             ):
-                log.info(f"{self.relatives} skip exisiting {outFile}")
+                log.info(f"{self.relatives} skip existing {outFile}")
                 return []
 
         command = (

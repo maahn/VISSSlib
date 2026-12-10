@@ -1380,7 +1380,7 @@ class Tracker(object):
                     )
             self.removeTracks(del_ii)
             if not self.training and (self.verbosity > 5):
-                print("deleted tracks becuase not seen any more", del_ii)
+                print("deleted tracks because not seen any more", del_ii)
 
         # Now look for un_assigned detects
         un_assigned_detects = [i for i in range(M) if i not in self.assignment]

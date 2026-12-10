@@ -1826,7 +1826,7 @@ def _resolveMatchingOffset(
         nMatched = nMatched2
         log.info(
             tools.concat(
-                f"Taking offset from record_time {(captureIdOffset2, nMatched2)} intead of capture_time {(captureIdOffset1, nMatched1)}"
+                f"Taking offset from record_time {(captureIdOffset2, nMatched2)} instead of capture_time {(captureIdOffset1, nMatched1)}"
             )
         )
     else:
@@ -2081,7 +2081,7 @@ def _refineRotationIteration(
             if ii > 0:
                 # if the change of the coefficients is smaller than their 1std errors for all of them, stop
                 if np.all(np.abs(rotates[ii - 1] - rotate_result) < rotate_err_result):
-                    log.info(tools.concat("interupting loop"))
+                    log.info(tools.concat("interrupting loop"))
                     log.info(tools.concat(rotate_result))
                     break
         else:

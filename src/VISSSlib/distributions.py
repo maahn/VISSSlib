@@ -1995,7 +1995,7 @@ def _createLevel2part(
     ##turned out, it runs about 3 to 4 times faster when NOT using dask beyond this point.
     # level1dat_4timeAve = level1dat_4timeAve.load()
 
-    log.info(f"add additonal variables")
+    log.info(f"add additional variables")
     level1dat_4timeAve = addPerParticleVariables(level1dat_4timeAve, config)
 
     sizeDefinitions = ["Dmax", "Dequiv"]

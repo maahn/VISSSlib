@@ -2177,7 +2177,7 @@ def metaRotationYearlyQuicklook(year, config, version=__version__, skipExisting=
         #     < int((datetime.datetime.utcnow() - datetime.timedelta(days=60)).year)
         # )
     ):
-        print(f"{year} skip exisiting {fOut}")
+        print(f"{year} skip existing {fOut}")
         return None, None
 
     rotDat = _concatRotationFiles(rotFiles)

@@ -331,6 +331,7 @@ DEFAULT_SETTINGS = {
         "doubleDynamicRange": True,
         "erosionTestThreshold": 0.06,
         "height_offset": 64,
+        "isolateContour4Canny": True,  # restrict canny box to own contour, avoids double counting neighbors
         "maskCorners": None,
         "maxMovingObjects": 1000,  # 60 until 18.9.24
         "minArea": 0,

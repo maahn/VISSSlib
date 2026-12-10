@@ -526,6 +526,21 @@ class detectedParticles(object):
             # single pixels will be modified, make sure we do not change the full frame
             particleBoxPlus = particleBoxPlus.copy()
             fgBoxMaskPlus = fgBoxMaskPlus.copy()
+
+            # the extended box can contain (parts of) neighboring particles that have
+            # their own contour. Restrict the moving mask to the area of this contour,
+            # otherwise the neighbor is detected a second time (exact duplicate in
+            # level1detect) or as a truncated fragment. cnt comes from the (dilated)
+            # fgMask4Contours, so its filled area contains all moving pixels of this
+            # particle and none of the other contours.
+            if self.config.level1detect.isolateContour4Canny:
+                ownMask = self._cv2.fillPoly(
+                    np.zeros_like(fgBoxMaskPlus),
+                    pts=[cnt - np.array([xOffset, yOffset], dtype=cnt.dtype)],
+                    color=255,
+                )
+                fgBoxMaskPlus = self._cv2.bitwise_and(fgBoxMaskPlus, ownMask)
+
             particleBoxMaskPlus = self.applyCannyFilter(particleBoxPlus, fgBoxMaskPlus)
 
             if np.sum(particleBoxMaskPlus) == 0:

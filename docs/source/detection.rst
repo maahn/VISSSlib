@@ -37,7 +37,12 @@ detection on just a padded ROI around the particle (Gaussian blur, then
 detected edges) — this is the refinement step that lets VISSS resolve
 finer particle structure than the raw background-subtraction mask alone
 would give, matching the paper's description of the 1px dilation being
-enough. Child contours (holes inside the dilate/fill/erode result) are kept
+enough. Because the ROI is padded, it can contain (parts of) a neighboring
+particle that has its own contour; with
+``config.level1detect.isolateContour4Canny`` (the default) the moving-pixel
+mask in the padded ROI is restricted to the area of the current contour, so
+a neighbor is not detected a second time (an exact duplicate in
+``level1detect``) or as a fragment truncated at the ROI edge. Child contours (holes inside the dilate/fill/erode result) are kept
 as real particle holes rather than filled in, unless
 ``check4childCntLength`` decides they're small enough to be noise.
 

@@ -337,6 +337,59 @@ class TestDetectedParticlesAdd:
         assert dp.N == 0
 
 
+class TestNeighborInCannyBox:
+    """Two particles close enough that one lies inside the other's padded
+    (extra=10) canny box, but far enough apart to have separate contours.
+    Each must be detected exactly once (regression test for neighbors being
+    counted twice, see isolateContour4Canny).
+    """
+
+    @pytest.fixture
+    def setup(self, tmp_path):
+        import cv2
+
+        config = makeSyntheticConfig(tmp_path)
+        config.level1detect.minBlur = -999
+        config.level1detect.minContrast = -999
+        config.level1detect.erosionTestThreshold = -1
+
+        frame = np.full((80, 120), 200, dtype=np.uint8)
+        frame[30:40, 30:40] = 50  # particle A
+        frame[32:38, 46:52] = 50  # particle B, 6 px to the right of A
+        fgMask = np.where(frame < 100, 255, 0).astype(np.uint8)
+        fgMask4Contours = cv2.dilate(fgMask, None, iterations=2)
+        cnts, _ = cv2.findContours(
+            fgMask4Contours, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE
+        )
+        assert len(cnts) == 2
+        return config, frame, fgMask, cnts
+
+    def _run(self, config, frame, fgMask, cnts):
+        dp = detectedParticles(config, testing=[])
+        dp.capture_id, dp.record_id = 1, 1
+        dp.capture_time = np.datetime64("2026-01-01")
+        dp.record_time = np.datetime64("2026-01-01")
+        dp.nThread = 0
+        dp.brightnessBackground = 200
+        for cnt in cnts:
+            dp.add(frame, fgMask, cnt.copy())
+        return sorted(tuple(int(v) for v in p.roi) for p in dp.all.values())
+
+    @pytest.mark.unit
+    def test_each_particle_detected_once(self, setup):
+        config, frame, fgMask, cnts = setup
+        rois = self._run(config, frame, fgMask, cnts)
+        assert len(rois) == 2
+        assert len(set(rois)) == 2
+
+    @pytest.mark.unit
+    def test_old_behavior_counts_neighbor_twice(self, setup):
+        config, frame, fgMask, cnts = setup
+        config.level1detect.isolateContour4Canny = False
+        rois = self._run(config, frame, fgMask, cnts)
+        assert len(rois) > len(set(rois))
+
+
 class TestDetection(object):
     @pytest.fixture(autouse=True)
     def setup_files(self):

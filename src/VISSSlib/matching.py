@@ -3588,8 +3588,13 @@ def createMetaRotation(
     # figure out whether all level1detect data has been processed
     # (requireL0Files=True so a day with zero level0 files is not
     # mistaken for "complete" just because 0 of 0 expected files exist)
+    # A day only counts as a genuine data gap if it has no level0 files of
+    # its own: "newer data exists" alone is true for every past day, and
+    # would permanently .nodata a day whose level1detect is merely still
+    # being processed (the .nodata sentinel counts as complete and is
+    # never retried).
     if completeDaysOnly and not fl.isComplete("level1detect", requireL0Files=True):
-        if fl.isGenuineDataGap():
+        if fl.nL0 == 0 and fl.isGenuineDataGap():
             log.warning(
                 f"Newer leader L0 files have been found, likely data gap on {case}"
             )
@@ -3605,7 +3610,7 @@ def createMetaRotation(
 
     # figure out whether all level1detect data has been processed
     if completeDaysOnly and not ff.isComplete("level1detect", requireL0Files=True):
-        if ff.isGenuineDataGap():
+        if ff.nL0 == 0 and ff.isGenuineDataGap():
             log.warning(
                 f"Newer follower L0 files have been found, likely data gap on {case}"
             )
@@ -3699,8 +3704,17 @@ def createMetaRotation(
                     f"{round(deltaT/np.timedelta64(1,'h'))}h old which is more "
                     f"than 48h. "
                 )
-                yesterdayEventFileMissing = not os.path.isfile(
-                    fflM.yesterdayObject.fnamesDaily.metaEvents
+                # "instrument was offline yesterday": leader OR follower
+                # metaEvents missing (a follower-only outage left no
+                # previous metaRotation and was never recognised, which
+                # broke every following day), or yesterday's metaRotation
+                # is itself a .nodata gap marker.
+                yesterdayEventFileMissing = (
+                    not os.path.isfile(fflM.yesterdayObject.fnamesDaily.metaEvents)
+                    or not os.path.isfile(ff.yesterdayObject.fnamesDaily.metaEvents)
+                    or os.path.isfile(
+                        f"{fflM.yesterdayObject.fnamesDaily.metaRotation}.nodata"
+                    )
                 )
 
                 (

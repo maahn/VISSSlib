@@ -665,7 +665,7 @@ def _createLevel2(
             allEmpty = True
 
     else:
-        # due to performance reasons, split into hourly chunks and process sperately
+        # due to performance reasons, split into hourly chunks and process separately
         lv2Dat = []
         for hh in range(0, 24, hStep):
             case1 = f"{case}-{hh:02d}"
@@ -1545,7 +1545,7 @@ def _applyBlurThreshold(level1dat, config, lv2File, blurScale=1.0):
     sizeCond = (level1dat.Dmax <= 350).values
     level1dat = level1dat.isel(pair_id=sizeCond)
 
-    # this works liek a lookup table. We use the Dmax rounded to next
+    # this works like a lookup table. We use the Dmax rounded to next
     # integer as an index for blurThresh
     appliedblurThresh = (
         blurThresh[np.around(level1dat.Dmax.values).astype(int)] * blurScale
@@ -1668,7 +1668,7 @@ def _createLevel2part(
                 log.warning("no data remains after matchScore filtering %s" % lv2File)
                 return None
 
-    # only for debuging
+    # only for debugging
 
     for aa, applyFilter in enumerate(applyFilters):
         assert (
@@ -1937,7 +1937,7 @@ def _createLevel2part(
         # because there are no weighted groupby operations
         # https://github.com/pydata/xarray/issues/3937, we have to improvise
         # and broadcast the results again to a shape including track_step
-        # - then the mean etc. values are dublicated as per track length
+        # - then the mean etc. values are duplicated as per track length
         # and the result is weighted when averaging with time
         data_vars = [
             "Dmax",
@@ -2120,7 +2120,7 @@ def _createLevel2part(
     stdValues["angle"] = _circularStdDeg(sinMeanT, cosMeanT)
     stdValues = stdValues.rename({k: f"{k}_std" for k in stdValues.data_vars})
     stdValues = stdValues.rename(time_bins="time")
-    # we want tiem stamps not intervals
+    # we want time stamps not intervals
     stdValues["time"] = meanValues["time"]
 
     nParticles = individualDataPointsG.count()
@@ -2179,7 +2179,7 @@ def addPerParticleVariables(level1dat_camAve, config):
     # temperature, and turbulence on the fallspeed of solid precipitation.
     # Geophys. Res. Lett., 41, 6515–6522, doi:10.1002/2014GL061016.
 
-    # N. Maherndl did not find a signficant difference between using variables
+    # N. Maherndl did not find a significant difference between using variables
     # considering holes and not considering holes
 
     level1dat_camAve["complexityBW"] = level1dat_camAve["perimeter"] / (
@@ -2334,7 +2334,7 @@ def addVariables(
     sunGlint = sunGlintRatio > config.quality.sunGlintRatioThresh
 
     if sublevel == "detect":
-        processingFailed.values[:] = False  # not relevant becuase it is about matching
+        processingFailed.values[:] = False  # not relevant because it is about matching
         cameraBlocked = blockedPixels > config.quality.blockedPixThresh
         blowingSnow = blowingSnowRatio > config.quality.blowingSnowFrameThresh
         obervationsDiffer = np.array([False] * len(blockedPixels))
@@ -2533,7 +2533,7 @@ def getPerTrackStatistics(level1dat, maxAngleDiff=20, extraVars=[]):
     _, uniqueII = np.unique(level1dat.track_mi, return_index=True)
     level1dat = level1dat.isel(track_mi=uniqueII)
 
-    # this costs a lot of memeory but I do not know a better way
+    # this costs a lot of memory but I do not know a better way
     level1dat_time = level1dat.unstack("track_mi")
     # promote capture_time to coordinate for later
     level1dat_time = level1dat_time.assign_coords(
@@ -2622,7 +2622,7 @@ def getPerTrackStatistics(level1dat, maxAngleDiff=20, extraVars=[]):
     # estimate max, mean and min for tracks by reducing track_step
     level1dat_track2D_4ave = (
         level1dat_track2D.copy()
-    )  # copy required becuase std of time does not work
+    )  # copy required because std of time does not work
     del level1dat_track2D_4ave["capture_time"]
     trackOps = ["max", "mean", "min", "std", "maxArea"]
     level1dat_trackAve = (
@@ -2747,7 +2747,7 @@ def removeTrackEdges(level1dat_track2D, maxAngleDiff):
 
     distSpace = level1dat_track2D.position3D_centroid.diff("track_step", label="upper")
 
-    # compute 3d angle to 0,0,1 vector, vg library doesnt like ND arrays or xr:
+    # compute 3d angle to 0,0,1 vector, vg library doesn't like ND arrays or xr:
     di = distSpace.sel(dim3D=["x", "y", "z"]).values[:]
     an = vg.angle(
         np.array([0, 0, 1]), di.reshape(di.shape[0] * di.shape[1], di.shape[2])

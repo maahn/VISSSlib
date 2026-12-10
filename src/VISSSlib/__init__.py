@@ -13,9 +13,9 @@
 # __version__ = '20220521' # reversed timestamp fix, applied capture_id fix instead!
 # __version__ = '20220521' # Aug 3rd: added background image and nThread to level1detect without new version number
 # __version__ = '20221024' # bug fixes: blur, angle. more blocking bins 4 event file. using canny for particle detection, added cnt, perimeterEroded to nc file.
-# images in tar file, alpha channel shows applied mask, particles touching border noct procesed
+# images in tar file, alpha channel shows applied mask, particles touching border noct processed
 # __version__ = '20230106' # Dmax bugfix, clean up of variables, position_centroid missing until jan 31st!!
-# __version__ = '20231116' #adapted detection (lower thresholds), first workign tracking version
+# __version__ = '20231116' #adapted detection (lower thresholds), first working tracking version
 # __version__ = '1.0.0' # new  version number scheme to allow better control about reprocessin, added FFT contour
 # __version__ = '1.1.0' # additional lv1 variables areaConsideringHoles, perimeterConsideringHoles
 # __version__ = '1.2.0' # additional lv1 variables solidity, extent, solidityConsideringHoles, extentConsideringHoles

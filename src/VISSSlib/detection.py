@@ -21,7 +21,7 @@ warnings.filterwarnings("ignore", category=RuntimeWarning)
 """
 changes in 11/23
 
-blurSigma=1 isntead 1.5, #makes particle a bit sharper, no disadvantage found so far
+blurSigma=1 instead 1.5, #makes particle a bit sharper, no disadvantage found so far
 minArea=0 instead 1, #changed!!
 minDmax=0 instead 2, #changed!!
 doubleDynamicRange=True, # does improve detection, problematic for wings
@@ -421,7 +421,7 @@ class detectedParticles(object):
 
         # else:
 
-        # blur image, required to make algoprithm stable
+        # blur image, required to make algorithm stable
         # print("self.blurSigma", self.blurSigma)
         if self.config.level1detect.blurSigma != 0:
             frame = self._cv2.GaussianBlur(
@@ -429,7 +429,7 @@ class detectedParticles(object):
             )
         # frame = self._cv2.bilateralFilter(frame, 5,70,2)
 
-        # apply Canny filter, take low limits becuase we are reduced to moving parts
+        # apply Canny filter, take low limits because we are reduced to moving parts
         fgMaskCanny = self._cv2.Canny(
             frame, threshold1, threshold2, L2gradient=True, apertureSize=3
         )
@@ -511,7 +511,7 @@ class detectedParticles(object):
                 print("particles.update", "PID", "n/a", "Not added")
             return added
 
-        # canny filter is expensive. so apply it of part of image taht is moving (plus a little extra otherwise edge detection does not work)
+        # canny filter is expensive. so apply it to part of image that is moving (plus a little extra otherwise edge detection does not work)
         # in case more than one particle is in one moving area, iterate over all of them
         if self.config.level1detect.applyCanny2Particle:
             extra = 10
@@ -1279,7 +1279,7 @@ class singleParticle(object):
         self.rect = self._cv2.minAreaRect(self.cnt)
         center, dims, self.angle = self.rect
         # angle definition depends on opencv version https://github.com/opencv/opencv/issues/19472
-        # for newer opencv versions where angle is postive, this makes sure it ranges form 0 to 180
+        # for newer opencv versions where angle is positive, this makes sure it ranges from 0 to 180
         # angle definition will be tackled at late rprocessing stage becusae full rect information is now saved
         # if dims[1] > dims[0]:
         #     self.angle = self.angle  - 90
@@ -1287,7 +1287,7 @@ class singleParticle(object):
         self.Dfit_rect = self.rect[1]
         self.angle_rect = self.rect[2]
 
-        if len(self.cnt) > 4:  # fitELlipse doesnt work for 4 or less points
+        if len(self.cnt) > 4:  # fitELlipse doesn't work for 4 or less points
             # according to @fitzgibbon_direct_1996 , the direct method is both robust and fast.
             try:
                 self.ellipseDirect = self._cv2.fitEllipseDirect(self.cnt)
@@ -1366,14 +1366,14 @@ class singleParticle(object):
         except ZeroDivisionError:  # happens typically for very small particles
             self.position_centroid = self.position_circle
 
-        # data type self._cv2.CV_16S requried to avoid overflow
+        # data type self._cv2.CV_16S required to avoid overflow
         # https://pyimagesearch.com/2015/09/07/blur-detection-with-opencv/
         self.blur = self._cv2.Laplacian(self.particleBox, self._cv2.CV_64F).var(ddof=1)
 
         # FFT
         cnt1 = self.cnt - self.position_centroid
         r, theta = tools.cart2pol(cnt1[:, 0, 0], cnt1[:, 0, 1])
-        N = 64  # what is a smart choise??
+        N = 64  # what is a smart choice??
         maxFFT = 16
         newTheta = np.linspace(0, 2 * np.pi, num=N)
         newR = np.interp(newTheta, theta, r, period=2 * np.pi)
@@ -1879,7 +1879,7 @@ def detectParticles(
     # just in case it is not there yet
     metadata.createMetaFrames1(fname, camera, config)
 
-    # sometimes one thread file is missing. carefully check whether it migth be stuck in transfer
+    # sometimes one thread file is missing. carefully check whether it might be stuck in transfer
     # before discarding
     tooFewThreads = len(fnamesV) < int(nThreads2)
     # presence of a movie file is a good sign that at least some data has been transferred
@@ -2041,7 +2041,7 @@ def detectParticles(
 
     # do training
     for ff, frame in enumerate(trainingFrames):
-        # meta data does not matter fro training
+        # meta data does not matter for training
         res, _ = snowParticles.update(frame, ff, -99, -99, -99, -99, -99, training=True)
 
         log.debug("training %i" % ff)
@@ -2464,14 +2464,14 @@ def splitUpConours(cntsTmp, hierarchy):
         and cntChildren are the child contours grouped by parent
     """
     parentIndex = hierarchy[0][:, 3]
-    # list where children are replaced by None (otehrwise indices are messed up)
+    # list where children are replaced by None (otherwise indices are messed up)
     cnts = [
         cnt if (pIndex == -1) else None for cnt, pIndex in zip(cntsTmp, parentIndex)
     ]
     # index of children
     childII = np.where(parentIndex != -1)[0]
     cntChildren = [list() for i in range(len(cnts))]
-    # find a parent fo each child
+    # find a parent for each child
     for cc in childII:
         thisParentIndex = parentIndex[cc]
         # iterate to find top most parent

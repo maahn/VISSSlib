@@ -1239,7 +1239,7 @@ class manualMatchGUI:
                 disabled=False,
                 width=500,
             )
-            # w.observe(lambda x: self.updateHandles(*self.sv.get(self.getNN()))) #doesnt work?!
+            # w.observe(lambda x: self.updateHandles(*self.sv.get(self.getNN()))) #doesn't work?!
             self.texts.append(w)
 
         load = widgets.Button(description="Load", layout=layout)

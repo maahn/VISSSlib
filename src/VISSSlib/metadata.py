@@ -22,18 +22,18 @@ warnings.filterwarnings("ignore", category=UserWarning)
 Mosaic problems with metadata:
 
 * capture_id overflows at 65535 - relatively easy to fix
-* capture_time drifts becuase it is only reset when camera starts
+* capture_time drifts because it is only reset when camera starts
 * record_time is assigned in the processing queue, can be a couple of seconds 
   off if queue is long. more importantly, it appears to drift sometimes, a stable 
   capture_id offset cannot be always obtained... 
 * flipped capture_time: once in a while timestamps of two consecutive frames are 
-  flipped. Not clear whetehr frame itself is also flipped. So far only 
+  flipped. Not clear whether frame itself is also flipped. So far only 
   observed for follower. solution: remove flipped frames.
 * invented frames: sometimes a couple of frames are less than 1/fps apart. 
-  looks like an additonal frame is inserted and delta t is reduced accordingly
-  for approx. 6 frames to make up for additional frame. Origin of additonal 
+  looks like an additional frame is inserted and delta t is reduced accordingly
+  for approx. 6 frames to make up for additional frame. Origin of additional 
   frame is unclear
-* file_starttime: obtained from record_time, so problems with record_time apply apply
+* file_starttime: obtained from record_time, so problems with record_time apply
 
 """
 
@@ -200,7 +200,7 @@ def _repairTimeJumps(metaDat, fnames, config):
             droppedIndices = np.unique(droppedIndices)
             metaDat = metaDat.drop_isel(capture_time=droppedIndices)
         elif config.visssGen == "visss2":
-            if nJumps == 1:  # teh usual at the beginnign of the file
+            if nJumps == 1:  # the usual at the beginning of the file
                 raise RuntimeError("develop fix!!!")
                 ss = np.where(jumps)[0][0]
                 droppedIndices = list(range(ss + 1))
@@ -666,7 +666,7 @@ def _getMetaData1(
         fn = files.Filenames(metaFname, config, version=version)
         helperFname = f'{config["pathOut"].format(level="metaFrames_nMovingPixel", version=fn.versionShort)}/{config.site}_{camera}_{fn.year}{fn.month}{fn.day}.nc'
         if os.path.isfile(helperFname):
-            # for MOSAiC we can use an exisiting estimate of the numbe rof moving pixels even though it is not in the ASCII data
+            # for MOSAiC we can use an existing estimate of the number of moving pixels even though it is not in the ASCII data
             helperDat = xr.open_dataset(helperFname)
             try:
                 helperDat = helperDat.sel(record_starttime=fn.datetime64, drop=True)
@@ -900,7 +900,7 @@ def createMetaFrames1(fname0, camera, config, skipExisting=True, writeNc=True):
         fn.writeStatus("metaFrames", "nodata", "%s has size 0!" % fname0)
         return None
 
-    # sometimes one thread file is missing. carefully check whether it migth be stuck in transfer
+    # sometimes one thread file is missing. carefully check whether it might be stuck in transfer
     tooFewThreads = len(fname0all) < int(nThreads)
     # presence of an event file is a good sign that at least some data has been transferred
     nextDayAvailable = os.path.isfile(ff.tomorrowObject.fnamesDaily.metaEvents)
@@ -1158,7 +1158,7 @@ def getEvents(fnames0, config, fname0status=None):
                 coords=[[record_starttime]],
             )
         # estimate Blocking
-        # using results of background estiamtor would be nice, but we don't have that inforation yet!
+        # using results of background estimator would be nice, but we don't have that information yet!
         img = plt.imread(fname0Img)[config.level1detect.height_offset :]
         nPixel = np.prod(img.shape)
         hist, _ = np.histogram(img.ravel(), bins=bins)
@@ -1301,7 +1301,7 @@ def getEvents(fnames0, config, fname0status=None):
 
     # no status files are available for MOSAiC, therefore use netcdf generated from log files to figure out when instrument was started (and clock was reset!)
     if (len(fnames0) > 0) and (config.site == "mosaic"):
-        # becuase this is the only time we use _softwareStarttimes files, name is hardcoded here:
+        # because this is the only time we use _softwareStarttimes files, name is hardcoded here:
         path = config.pathOut.format(
             level="metaEvents", version=".".join(__version__.split(".")[:2])
         )

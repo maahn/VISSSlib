@@ -313,7 +313,7 @@ class Track(object):
         self.track_id = trackIdCount  # identification of each track object
         # process noise variance
         self.q_var = q_var
-        # process noice can be reduce a lot after the first step becuase a track is now available. factor applies to log10(q_var)
+        # process noise can be reduced a lot after the first step because a track is now available. factor applies to log10(q_var)
         self.reduced_q_var = reduced_q_var
         # KF instance to track this object
         self.KF = myKF(
@@ -392,7 +392,7 @@ class Track(object):
 
     @property
     def length(self):
-        """real lenght without nans"""
+        """real length without nans"""
         return len(self.trace[np.any(~np.isnan(self.trace), axis=1)])
 
     @property
@@ -681,7 +681,7 @@ class Tracker(object):
         self.max_trace_length = max_trace_length
         self.velocityGuessXY = velocityGuessXY
         self.defaultVelocityGuessXY = velocityGuessXY
-        # double variance at beginnign of dtat file when KF did not learn yet
+        # double variance at beginning of data file when KF did not learn yet
         self.costGuessFactor = 4
         self.R_std = R_std
         self.q_var = q_var
@@ -709,7 +709,7 @@ class Tracker(object):
             self.featureKeys.index("Dmax") if "Dmax" in self.featureKeys else None
         )
 
-        # intitalize
+        # initialize
         self.lastTime = np.datetime64("2010-01-01T00:00:00")
         self.lastFrame = 0
 
@@ -1293,8 +1293,8 @@ class Tracker(object):
         N = len(self.activeTracks)
         M = len(detections)
 
-        # inflate teh cost of values exceeding the threshold
-        # othewise the hungarian alogorithm can sometimes make the wrong decision, e.g.
+        # inflate the cost of values exceeding the threshold
+        # otherwise the hungarian algorithm can sometimes make the wrong decision, e.g.
         # array([[ 70.51900006, 149.70650454,  28.18374428],
         #    [ 75.02965046, 109.13251285,   0.20302552],
         #    [ 38.74350741,  92.42695696,  56.25212234],

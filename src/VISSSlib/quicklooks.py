@@ -974,7 +974,7 @@ def createLevel1detectQuicklook(
     total_width = (container_width + extra) * nTiles // nRows
     max_height = (20 + extra + container_height_max) * nRows + 60
 
-    # let use a matplotlib font becuase we can be sure it is there
+    # let use a matplotlib font because we can be sure it is there
     mpl_data_dir = os.path.dirname(mpl.matplotlib_fname())
     mpl_ttf_dir = os.path.join(mpl_data_dir, "fonts", "ttf")
     font = ImageFont.truetype(f"{mpl_ttf_dir}/DejaVuSans.ttf", 35)
@@ -1114,7 +1114,7 @@ def createLevel1detectQuicklook(
 
                 containerSize = container_width * container_height_max
 
-                if nPids < 5:  # fo very few particles I want to see them all!
+                if nPids < 5:  # for very few particles I want to see them all!
                     nParticlesNeeded = len(pids)
                 else:
                     try:
@@ -1343,7 +1343,7 @@ def createLevel1detectQuicklook(
     # Extract top and bottom values from the returned tuple
     left, top, right, bottom = bbox
     height = top - bottom
-    # width, height = draw.textsize(title, font=font)##Depricated
+    # width, height = draw.textsize(title, font=font)##Deprecated
     draw.line((width + 15, 30, width + 15 + round(tenmm), 30), fill=0, width=5)
 
     tools.createParentDir(ffOut, mode=config.dirMode)
@@ -3003,7 +3003,7 @@ def createLevel1matchParticlesQuicklook(
 
     camera = config["leader"]
 
-    # for convinience, do the other L1match quicklook as well
+    # for convenience, do the other L1match quicklook as well
     if doLevel1matchQuicklook:
         createLevel1matchQuicklook(timestamp, config, skipExisting=skipExisting)
 
@@ -3071,7 +3071,7 @@ def createLevel1matchParticlesQuicklook(
     total_width = (container_width + extra) * nTiles // nRows
     max_height = (20 + extra + container_height_max) * nRows + 60
 
-    # let use a matplotlib font becuase we can be sure it is there
+    # let use a matplotlib font because we can be sure it is there
     mpl_data_dir = os.path.dirname(mpl.matplotlib_fname())
     mpl_ttf_dir = os.path.join(mpl_data_dir, "fonts", "ttf")
     font = ImageFont.truetype(f"{mpl_ttf_dir}/DejaVuSans.ttf", 35)
@@ -3234,7 +3234,7 @@ def createLevel1matchParticlesQuicklook(
 
                 containerSize = container_width * container_height_max
 
-                if nPids < 5:  # fo very few particles I want to see them all!
+                if nPids < 5:  # for very few particles I want to see them all!
                     nParticlesNeeded = len(fpair_ids)
                 else:
                     try:

@@ -89,7 +89,7 @@ Entry points
   levels (not the general parent-recursion above) and, for each, submits
   commands and drains the queue with :func:`VISSSlib.tools.workers` before
   moving to the next level — a synchronous, one-level-at-a-time barrier.
-  Its own docstring calls this "a rather unefficient way of processing the
+  Its own docstring calls this "a rather inefficient way of processing the
   data and mostly for testing".
 - :func:`VISSSlib.products.submitAll` is the production path: it builds one
   ``DataProductRange("allDone", ...)`` (a

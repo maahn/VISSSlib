@@ -1000,7 +1000,7 @@ def doMatch(
             sigma = {
                 "Z": 1.7,  # estimated from OE results
                 "H": 1.2,  # estimated from OE results
-                "T": 1e-4,  # pratical experience
+                "T": 1e-4,  # practical experience
             }
         else:
             sigma = {
@@ -1237,7 +1237,7 @@ def doMatch(
 
     matchedDat = xr.concat(dats, dim="camera")
     matchedDat = matchedDat.assign_coords(camera=[config["leader"], config["follower"]])
-    # add propabilities
+    # add probabilities
     matchedDat["matchScore"] = xr.DataArray(
         matchedProbabilities[config["leader"]].astype(np.float32),
         coords=[matchedDat.pair_id],
@@ -2141,7 +2141,7 @@ def _finalizeSegmentMatch(
         move on without appending anything for it.
     """
     if not (dataTruncated4rot or (not doRot)):
-        # matchDat is alread final because it was not truncated
+        # matchDat is already final because it was not truncated
         return matchedDat, rotate_final, rotate_err_final, False
 
     log.info(tools.concat("final doMatch"))
@@ -2393,7 +2393,7 @@ def _matchSegments(
             continue
 
         if (matchedDat is not None) and len(matchedDat.pair_id) > 0:
-            # add position with final roation coeffs.
+            # add position with final rotation coeffs.
             matchedDat = addPosition(matchedDat, rotate_final, rotate_err_final, config)
 
             # fixed values would lead to confusion, so stay with original ones

@@ -83,7 +83,7 @@ def retrieveM(y_obs, psd, air_temperature, Dmean, Dbound, frequency, shape, conf
         y_obs,  # observations
         S_y,  # observation uncertainty
         reflec_logM,  # forward Operator
-        forwardKwArgs=psd_data,  # additonal function arguments
+        forwardKwArgs=psd_data,  # additional function arguments
     )
 
     oe.doRetrieval(maxIter=10, maxTime=1.0)

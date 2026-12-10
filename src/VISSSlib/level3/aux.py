@@ -152,7 +152,7 @@ def getMeteoData(case, config):
     dat = _getMeteoData1(case, config)
 
     if config.aux.meteo.source == "ARMmet":
-        # add data of previous files - new fiels ar enot always reated at 00:00
+        # add data of previous files - new files are not always created at 00:00
         fnY = files.FindFiles(fn.yesterday, config.leader, config)
         try:
             datY = _getMeteoData1(fn.yesterday, config)
@@ -602,7 +602,7 @@ def getRadarDataCloudnetCategorize(case, config, fn):
     # fix Cloudnet bug - solid precipitation at the ground should never need a melting layer attenuation correction
     # https://github.com/actris-cloudnet/cloudnetpy/issues/121
     dat1["Ze"] = dat1["Ze"] - dat.radar_melting_atten.fillna(0)
-    # The correction does not hurt becuase after bugfix, radar_melting_atten is zero!
+    # The correction does not hurt because after bugfix, radar_melting_atten is zero!
     # Could be only problematic for perip around 0°C
 
     try:

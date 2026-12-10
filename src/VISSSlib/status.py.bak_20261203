@@ -1,0 +1,507 @@
+"""
+Processing status of a deployment: day x level x camera.
+
+The status table is *derived* from the files on disk (outputs, ``.nodata`` /
+``.broken.txt`` sentinels, freshness cache) by asking the same
+``products.DataProduct`` objects that decide what to (re)process. Nothing
+here decides on its own what is missing or out of date, and nothing here
+globs or stats output files directly. The optional SQLite snapshot is a
+throw-away cache of that table: delete it and run the scan again.
+
+States (one per day, level and camera):
+
+``complete``
+    all expected files exist and are up to date with their parents
+``partial`` / ``missing``
+    some / none of the expected files exist (broken and nodata sentinels
+    count as present, they are reported as ``broken`` / ``nodata``)
+``outdated``
+    everything exists, but a parent is newer, a parent is incomplete or the
+    files predate a ``tools.REPROCESS_AFTER`` breakpoint
+``broken``
+    at least one ``.broken.txt`` sentinel
+``nodata``
+    only ``.nodata`` sentinels, or no level0 data and the gap is confirmed
+``waiting``
+    live deployment (``end: today``): no level0 data has arrived yet
+``excluded``
+    inside a ``badData`` window of the settings file
+``accepted``
+    a problem state that matches an entry of the deployment's
+    ``knownIssues`` file (accepted as unfixable)
+
+The table is derived from the files on disk every time; this module keeps no
+database. ``python -m VISSSlib status ... --json`` prints it with a
+``schema_version`` for other programs (the VISSS_operations repo stores it in
+a throw-away SQLite snapshot); bump ``SCHEMA_VERSION`` when the JSON changes
+incompatibly.
+
+Known issues are kept next to the settings files in
+``<config dir>/knownIssues/<settings name>.yaml``::
+
+    issues:
+      - start: 20240101        # YYYYMMDD
+        end: 20240103          # inclusive, optional (default: start)
+        levels: [level1match]  # optional, default: all
+        camera: leader         # optional: leader | follower, default: both
+        states: [broken]       # optional, default: broken/partial/missing/outdated
+        reason: "Z-residual too wide"
+"""
+
+import atexit
+import datetime
+import glob
+import json
+import os
+import shutil
+import tempfile
+import time
+
+import yaml
+from loguru import logger as log
+
+from . import files, products, tools
+
+SCHEMA_VERSION = 1
+
+# levels in processing order; level0txt is the raw-data reference row
+STATUS_LEVELS = [
+    "level0txt",
+    "metaEvents",
+    "metaFrames",
+    "level1detect",
+    "metaRotation",
+    "level1match",
+    "level1track",
+    "level2detect",
+    "level2match",
+    "level2track",
+    "level3combinedRiming",
+    "allDone",
+]
+
+STATES = [
+    "complete",
+    "partial",
+    "missing",
+    "outdated",
+    "broken",
+    "nodata",
+    "waiting",
+    "excluded",
+    "accepted",
+]
+
+# states a knownIssues entry may turn into "accepted"
+ACCEPTABLE_STATES = ("broken", "partial", "missing", "outdated")
+
+_MAX_REASON_CHARS = 300
+
+
+def levelsForConfig(config, levels=None):
+    """
+    Levels of STATUS_LEVELS that this deployment produces.
+
+    Parameters
+    ----------
+    config : DictNoDefault
+        Settings
+    levels : list of str, optional
+        Restrict to these levels (unknown levels raise ValueError)
+
+    Returns
+    -------
+    list of str
+    """
+    if levels is not None:
+        unknown = [l for l in levels if l not in tools.LEVEL_REGISTRY]
+        if unknown:
+            raise ValueError(f"unknown level(s) {unknown}")
+    res = []
+    for level in STATUS_LEVELS if levels is None else levels:
+        if (
+            level in ("metaRotation", "level1match", "level1track", "level2match", "level2track")
+            and not config.level1match.processL1match
+        ):
+            continue
+        if level == "level2detect" and not config.level2.processL2detect:
+            continue
+        if level == "level3combinedRiming" and not config.level3.combinedRiming.processRetrieval:
+            continue
+        res.append(level)
+    return res
+
+
+def knownIssuesFile(config):
+    """Path of the knownIssues file belonging to a settings file."""
+    stem = os.path.splitext(os.path.basename(config.filename))[0]
+    return os.path.join(os.path.dirname(config.filename), "knownIssues", f"{stem}.yaml")
+
+
+def loadKnownIssues(config):
+    """
+    Read and validate the knownIssues file of a deployment.
+
+    Returns
+    -------
+    list of dict
+        One dict per issue with normalised keys start, end (datetime.date),
+        levels (set or None), camera (str or None), states (set), reason.
+        Empty if there is no file.
+    """
+    path = knownIssuesFile(config)
+    if not os.path.isfile(path):
+        return []
+    with open(path) as f:
+        content = yaml.safe_load(f) or {}
+    issues = []
+    for i, entry in enumerate(content.get("issues", [])):
+        try:
+            start = datetime.datetime.strptime(str(entry["start"]), "%Y%m%d").date()
+            end = datetime.datetime.strptime(
+                str(entry.get("end", entry["start"])), "%Y%m%d"
+            ).date()
+        except (KeyError, ValueError) as e:
+            raise ValueError(f"{path}: issue #{i}: bad start/end ({e})")
+        levels = entry.get("levels")
+        if levels is not None:
+            unknown = [l for l in levels if l not in tools.LEVEL_REGISTRY]
+            if unknown:
+                raise ValueError(f"{path}: issue #{i}: unknown level(s) {unknown}")
+            levels = set(levels)
+        camera = entry.get("camera")
+        if camera not in (None, "leader", "follower"):
+            raise ValueError(f"{path}: issue #{i}: camera must be leader or follower")
+        states = set(entry.get("states", ACCEPTABLE_STATES))
+        if not states <= set(ACCEPTABLE_STATES):
+            raise ValueError(
+                f"{path}: issue #{i}: states must be in {ACCEPTABLE_STATES}"
+            )
+        issues.append(
+            dict(
+                start=start,
+                end=end,
+                levels=levels,
+                camera=camera,
+                states=states,
+                reason=str(entry.get("reason", "")),
+            )
+        )
+    return issues
+
+
+def matchKnownIssue(issues, case, level, camera, state):
+    """First matching knownIssues entry or None."""
+    day = datetime.datetime.strptime(case[:8], "%Y%m%d").date()
+    for issue in issues:
+        if (
+            issue["start"] <= day <= issue["end"]
+            and (issue["levels"] is None or level in issue["levels"])
+            and (issue["camera"] is None or issue["camera"] == camera)
+            and state in issue["states"]
+        ):
+            return issue
+    return None
+
+
+def _brokenGist(path):
+    """One-line reason from a .broken.txt sentinel (see products.reportBroken)."""
+    try:
+        with open(path, errors="replace") as f:
+            lines = [l.rstrip() for l in f.readlines() if l.strip()]
+    except OSError as e:
+        return f"unreadable: {e}"
+    if not lines:
+        return "empty sentinel"
+    gist = lines[0] if len(lines) == 1 else " | ".join(lines[-2:])
+    return gist[:_MAX_REASON_CHARS]
+
+
+def _outdatedReasons(dp):
+    reasons = []
+    if not dp._pastReprocessBreakpoint:
+        reasons.append("files predate a pending REPROCESS_AFTER breakpoint")
+    if not dp.parentsComplete:
+        incomplete = [n for n, p in dp.parents.items() if not p.isComplete]
+        reasons.append("parent incomplete: " + ", ".join(sorted(incomplete)))
+    for name, upToDate in dp._upToDateWithParentsDict.items():
+        if not upToDate:
+            reasons.append(f"older than parent {name}")
+    if not reasons:
+        reasons.append("allComplete is False")
+    return reasons
+
+
+def productStatus(dp, issues=()):
+    """
+    Status row of one DataProduct (one level, camera and day).
+
+    Parameters
+    ----------
+    dp : products.DataProduct
+        Must be a fresh object: its cached properties are read once.
+    issues : list of dict
+        Output of loadKnownIssues
+
+    Returns
+    -------
+    dict
+        level, camera, case, state, nFiles, nExpected, nMissing, nBroken,
+        nNoData, newest (epoch seconds or None), reasons (list of str),
+        known (reason of the matching knownIssues entry or "")
+    """
+    level, camera, case, config = dp.level, dp.camera, dp.case, dp.config
+    row = dict(
+        level=level,
+        camera=camera,
+        case=case,
+        state="complete",
+        nFiles=0,
+        nExpected=0,
+        nMissing=0,
+        nBroken=0,
+        nNoData=0,
+        newest=None,
+        reasons=[],
+        known="",
+    )
+
+    nL0 = dp.fn.nL0
+    live = config.end == "today"
+
+    if level == "level0txt":
+        row["nFiles"] = nL0
+        row["nExpected"] = nL0
+        if nL0 == 0:
+            pending = live and dp.fn.isDataTransferPending("level0txt")
+            row["state"] = "waiting" if pending else "nodata"
+        return row
+
+    isBad, badReason = tools.isBadPeriod(case, config, product=level)
+
+    brokenFiles = dp.listBroken()
+    nReal = len(dp.listFiles())
+    row["nFiles"] = nReal
+    row["nBroken"] = len(brokenFiles)
+    row["nNoData"] = len(dp.listNoData())
+    row["nExpected"] = 1 if level in files.dailyLevels else nL0
+    row["nMissing"] = dp.fn.nMissing(level)
+    newest = dp.newestFileCreation
+    row["newest"] = float(newest) if newest else None
+
+    if isBad:
+        row["state"] = "excluded"
+        row["reasons"] = [f"badData: {badReason}"]
+        return row
+
+    row["reasons"] = [_brokenGist(f) for f in brokenFiles[:5]]
+    if nL0 == 0 and nReal == 0:
+        # No raw data for this day: nothing can be processed, so a
+        # sentinel is not an actionable failure (genuine raw-data gaps are
+        # written as .broken.txt on purpose, see metadata.createEvent).
+        # Live deployments just may not have received the data yet.
+        # nBroken keeps counting the sentinels.
+        pending = live and dp.fn.isDataTransferPending("level0txt")
+        row["state"] = "waiting" if pending else "nodata"
+        row["reasons"] = row["reasons"] or ["no level0 data"]
+    elif row["nBroken"] > 0:
+        row["state"] = "broken"
+    elif row["nMissing"] > 0:
+        row["state"] = "partial" if (nReal + row["nNoData"]) > 0 else "missing"
+    elif nReal == 0 and row["nNoData"] > 0:
+        row["state"] = "nodata"
+    elif not dp.allComplete:
+        row["state"] = "outdated"
+        row["reasons"] = _outdatedReasons(dp)
+
+    if row["state"] in ACCEPTABLE_STATES:
+        issue = matchKnownIssue(issues, case, level, camera, row["state"])
+        if issue is not None:
+            row["state"] = "accepted"
+            row["known"] = issue["reason"]
+    return row
+
+
+_scratchQueueDir = None
+
+
+def _scratchQueue():
+    """One shared throw-away queue dir (DataProduct always creates one)."""
+    global _scratchQueueDir
+    if _scratchQueueDir is None:
+        _scratchQueueDir = tempfile.mkdtemp(prefix="visss_status_")
+        atexit.register(shutil.rmtree, _scratchQueueDir, ignore_errors=True)
+    return _scratchQueueDir
+
+
+def scan(settings, cases, levels=None, cameras=None):
+    """
+    Build the status table for a range of days.
+
+    Parameters
+    ----------
+    settings : str or DictNoDefault
+        Settings file
+    cases : str or int
+        Anything tools.getCaseRange understands (days back, YYYYMMDD,
+        YYYYMMDD-YYYYMMDD, comma separated list, 0 = whole deployment)
+    levels : list of str, optional
+        Default: all levels of STATUS_LEVELS this deployment produces
+    cameras : list of str, optional
+        "leader" and/or "follower" (leader-only levels ignore "follower")
+
+    Returns
+    -------
+    list of dict
+        One row per day, level and camera, see productStatus
+    """
+    config = tools.readSettings(settings)
+    issues = loadKnownIssues(config)
+    queue = _scratchQueue()
+    rows = []
+    for level in levelsForConfig(config, levels):
+        for camera in tools.camerasForLevel(level, config):
+            if cameras is not None and camera not in cameras:
+                continue
+            for dp in products.DataProductRange(level, cases, config, queue, camera):
+                rows.append(productStatus(dp, issues))
+    return rows
+
+
+def changedCases(settings, since, levels=None, lookbackDays=None):
+    """
+    Days in which any output was written after ``since``, found from the
+    mtimes of the "touch" freshness markers (files.FindFiles.markerPath),
+    which every write bumps. Cheap: one directory listing per day directory.
+
+    Parameters
+    ----------
+    settings : str or DictNoDefault
+        Settings file
+    since : float
+        Epoch seconds
+    levels : list of str, optional
+        Levels to look at (default: all with a marker directory)
+    lookbackDays : int, optional
+        Ignore marker directories older than that many days
+
+    Returns
+    -------
+    list of str
+        Sorted "YYYYMMDD" strings
+    """
+    config = tools.readSettings(settings)
+    first = datetime.date.today() - datetime.timedelta(days=lookbackDays) if lookbackDays else None
+    changed = set()
+    for level in levelsForConfig(config, levels):
+        if level == "level0txt":
+            continue
+        for camera in tools.camerasForLevel(level, config):
+            ff = files.FindFiles(
+                datetime.date.today().strftime("%Y%m%d"),
+                config.leader if camera == "leader" else config.follower,
+                config,
+            )
+            if level not in ff.outpath:
+                continue
+            # outpath ends with YYYY/MM/DD: go up to the level directory
+            levelDir = os.path.dirname(os.path.dirname(os.path.dirname(ff.outpath[level])))
+            for marker in glob.glob(os.path.join(levelDir, "????/??/??/*.touch")):
+                day = "".join(marker.split(os.sep)[-4:-1])
+                if first is not None and datetime.datetime.strptime(day, "%Y%m%d").date() < first:
+                    continue
+                try:
+                    if os.path.getmtime(marker) > since:
+                        changed.add(day)
+                except OSError:
+                    pass
+    return sorted(changed)
+
+
+def deploymentName(config):
+    """Settings file name without directory and extension."""
+    return os.path.splitext(os.path.basename(config.filename))[0]
+
+
+def summarize(rows):
+    """Count rows per (level, state) -- for a short report."""
+    summary = {}
+    for r in rows:
+        summary.setdefault(r["level"], {}).setdefault(r["state"], 0)
+        summary[r["level"]][r["state"]] += 1
+    return summary
+
+
+def formatTable(rows):
+    """Plain-text table of the rows that are not complete, plus a summary."""
+    lines = []
+    for r in rows:
+        if r["state"] == "complete":
+            continue
+        extra = r["known"] if r["state"] == "accepted" else "; ".join(r["reasons"][:1])
+        lines.append(
+            f"{r['case']} {r['level']:<20s} {r['camera']:<8s} {r['state']:<9s} "
+            f"files={r['nFiles']}/{r['nExpected']} missing={r['nMissing']} "
+            f"broken={r['nBroken']} nodata={r['nNoData']} {extra}"
+        )
+    lines.append("")
+    summary = summarize(rows)
+    for level in STATUS_LEVELS:
+        if level in summary:
+            lines.append(
+                f"{level:<20s} "
+                + " ".join(f"{s}={summary[level][s]}" for s in STATES if s in summary[level])
+            )
+    return "\n".join(lines)
+
+
+def toJson(settings, rows, case):
+    """
+    The versioned, machine readable form of a status table.
+
+    Returns
+    -------
+    dict
+        schema_version, deployment, settings (path), case (as requested),
+        generated (epoch seconds), VISSSlib (version), levels, states, rows.
+        Each row has the keys of productStatus.
+    """
+    from . import __version__
+
+    config = tools.readSettings(settings)
+    return dict(
+        schema_version=SCHEMA_VERSION,
+        deployment=deploymentName(config),
+        settings=config.filename,
+        case=str(case),
+        generated=time.time(),
+        VISSSlib=__version__,
+        live=config.end == "today",
+        levels=STATUS_LEVELS,
+        states=STATES,
+        rows=rows,
+    )
+
+
+def run(settings, case, levels=None, cameras=None, asJson=False, changedSince=None):
+    """
+    Command line entry point, see python -m VISSSlib status.
+
+    Parameters
+    ----------
+    changedSince : float, optional
+        Epoch seconds. Only scan the days of ``case`` in which something was
+        written since then (see changedCases).
+    """
+    config = tools.readSettings(settings)
+    days = tools.getCaseRange(case, config)
+    if changedSince is not None:
+        changed = set(changedCases(config, changedSince, levels=levels))
+        days = [d for d in days if d in changed]
+    rows = scan(config, ",".join(days), levels=levels, cameras=cameras) if days else []
+    if asJson:
+        # stdout carries nothing but the JSON document
+        print(json.dumps(toJson(config, rows, case), default=str))
+    else:
+        print(formatTable(rows))
+    return rows

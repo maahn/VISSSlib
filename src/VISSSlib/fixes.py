@@ -288,7 +288,7 @@ def removeGhostFrames(metaDat, config, intOverflow=True, idOffset=0, fixIteratio
         jumpsII = np.where(jumps)[0]
         nGroups = sum(k for k, v in groupby(jumps))
 
-        # the last loop is only for testng
+        # the last loop is only for testing
         if nn == fixIteration:
             if nGroups != 0:
                 log.error("FILE BROKEN BEYOND REPAIR")

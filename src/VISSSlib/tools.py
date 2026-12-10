@@ -268,7 +268,7 @@ DEFAULT_SETTINGS = {
         "radar": {
             # "source": "cloudnetCategorize",
             "calibrationOffset": {
-                "2000-01-01": 0,  # values that need to be added to radar Z. always previos value is used
+                "2000-01-01": 0,  # values that need to be added to radar Z. always previous value is used
             },
             "downloadData": True,
             "elevation": 90,
@@ -327,7 +327,7 @@ DEFAULT_SETTINGS = {
         "rejectBorderParticles": True,  # discard objects touching the image border (they are cut off)
         "dilateErodeFgMask": False,  # turns out to be not so smart because it makes holes insides particles smaller
         "dilateFgMask4Contours": True,
-        "dilateIterations": 1,  # to close gaps in canny edges (the default is 1 whic is sufficient)
+        "dilateIterations": 1,  # to close gaps in canny edges (the default is 1 which is sufficient)
         "doubleDynamicRange": True,
         "erosionTestThreshold": 0.06,
         "height_offset": 64,
@@ -1015,7 +1015,7 @@ def open_mfmetaFrames(fnames, config, start=None, end=None, skipFixes=[]):
             print("apply fix", "captureIdOverflows")
             dat = fixes.captureIdOverflows(dat, config, dim="capture_time")
 
-        # # beware of unintended implications down the processing chain becuase capture_time is used
+        # # beware of unintended implications down the processing chain because capture_time is used
         # # in analysis module
         # # fix potential integer overflows if necessary
         # if ("makeCaptureTimeEven" in config.dataFixes) and ("makeCaptureTimeEven" not in skipFixes):
@@ -1134,7 +1134,7 @@ def open_mflevel1detect(
         #         #make sure follower and leader data are consistent
         #         dat["capture_time_orig"] = dat["capture_time"]
 
-    # replace pid by empty dimesnion to allow concatenating files without jumps in dimension pid
+    # replace pid by empty dimension to allow concatenating files without jumps in dimension pid
     dat = dat.swap_dims({"pid": "fpid"})
 
     if len(dat.fpid) == 0:
@@ -1208,7 +1208,7 @@ def open_mflevel1match(fnamesExt, config, datVars="all"):
         fnames, combine="nested", concat_dim="pair_id", preprocess=preprocess
     ) as ds:
         dat = ds.load()
-    # replace pid by empty dimesnion to allow concatenating files without jumps in dimension pid
+    # replace pid by empty dimension to allow concatenating files without jumps in dimension pid
     dat = dat.swap_dims({"pair_id": "fpair_id"})
 
     return dat
@@ -2151,7 +2151,7 @@ def savefig(
     # Ensure parent directory exists
     createParentDir(filename, config.dirMode)
 
-    # sometimes exisiting files make problems
+    # sometimes existing files make problems
     try:
         os.remove(filename)
     except FileNotFoundError:
@@ -2492,12 +2492,12 @@ def finishNc(dat, site, visssGen, extra={}, config=None):
             dat[k].encoding = {}
             dat[k].encoding["zlib"] = True
             dat[k].encoding["complevel"] = 5
-        # need to overwrite units becuase leting xarray handle that might lead to inconsistiencies
+        # need to overwrite units because letting xarray handle that might lead to inconsistencies
         # due to mixing of milli and micro seconds
         if k.endswith("time") or k.endswith("time_orig") or k.endswith("time_even"):
             dat[k].encoding["units"] = "microseconds since 1970-01-01 00:00:00"
 
-    # sort variabels alphabetically
+    # sort variables alphabetically
     dat = dat[sorted(dat.data_vars)]
     return dat
 
@@ -3057,7 +3057,7 @@ def to_netcdf2(dat, config, file, **kwargs):
     r"""
     Save dataset to NetCDF with directory creation.
     Write to random file and move to final file to
-    avoid errors due to race conditions or exisiting files
+    avoid errors due to race conditions or existing files
 
     Parameters
     ----------

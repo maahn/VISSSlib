@@ -63,5 +63,5 @@ setuptools.setup(
     extras_require={"ui": ["aiohttp"]},
     setup_requires=["setuptools_scm"],
 )
-# "opencv-python" -> conda version is not recongnized
+# "opencv-python" -> conda version is not recognized
 # https://stackoverflow.com/questions/57821903/setup-py-with-dependecies-installed-by-conda-not-pip

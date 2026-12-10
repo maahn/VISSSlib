@@ -1258,7 +1258,7 @@ class DataProduct(object):
             assert fname.endswith("broken.txt")
             try:
                 os.remove(fname)
-            except FileNotFoundError:  # usally caused by caching listBroken
+            except FileNotFoundError:  # usually caused by caching listBroken
                 log.warning(f"{fname} not found")
             else:
                 log.warning(f"{fname} removed")
@@ -1274,7 +1274,7 @@ class DataProduct(object):
                 assert fname.endswith("nodata")
                 try:
                     os.remove(fname)
-                except FileNotFoundError:  # usally caused by caching listBroken
+                except FileNotFoundError:  # usually caused by caching listBroken
                     log.warning(f"{fname} not found")
                 else:
                     log.warning(f"{fname} removed")
@@ -1912,7 +1912,7 @@ def processAll(
     where applicable. The function also handles error checking to ensure
     successful completion of each stage.
 
-    Note that this is a rather unefficient way of processing the data and mostly
+    Note that this is a rather inefficient way of processing the data and mostly
     for testing. Instead, it is recommended to use submitAll and run the workers
     separately.
 

@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_ty() -> None:
     ty = shutil.which("ty")
     if ty is None:
-        pytest.skip("ty not installed (pip install ty)")
+        # ty misreads pytest.skip (pytest 8.3 typing); the call is valid at runtime
+        pytest.skip("ty not installed (pip install ty)")  # ty: ignore[invalid-argument-type, too-many-positional-arguments]
     result = subprocess.run(
         [ty, "check", "--output-format", "concise"],
         cwd=ROOT,

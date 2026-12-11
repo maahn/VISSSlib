@@ -30,7 +30,9 @@ def _activeOnQueue(request, queue):
     ]
 
 
-def reprocessArgv(ui, settings, case, levels, queue, force, withParents, dryRun):
+def reprocessArgv(
+    ui, settings, case, levels, queue, force, withParents, dryRun, retryBroken=False
+):
     """Command of a reprocess job."""
     argv = [
         ui["python"],
@@ -63,6 +65,8 @@ def reprocessArgv(ui, settings, case, levels, queue, force, withParents, dryRun)
         argv.append("--force")
     if withParents:
         argv.append("--with-parents")
+    if retryBroken:
+        argv.append("--retry-broken")
     if dryRun:
         argv.append("--dry-run")
     return argv
@@ -77,6 +81,7 @@ async def reprocessForm(request):
     start = q.get("start", "")
     end = q.get("end", start)
     selected = set(q.get("levels", "").split(",")) - {""}
+    preset = {k for k in ["withChildren", "retryBroken"] if q.get(k)}
     levels = status.statusLevels(config)
     if not selected:
         selected = set(reprocess.ALL_LEVELS) & set(levels)
@@ -100,9 +105,10 @@ async def reprocessForm(request):
     qn = quote(name)
 
     def switch(n, label):
+        checked = " checked" if n in preset else ""
         return (
-            f"<label class='switch'><input type='checkbox' name='{n}'><i></i>"
-            f"{label}</label>"
+            f"<label class='switch'><input type='checkbox' name='{n}'{checked}>"
+            f"<i></i>{label}</label>"
         )
 
     body = (
@@ -121,6 +127,16 @@ async def reprocessForm(request):
         + switch(
             "force",
             "Redo existing files (otherwise only missing and " "out-of-date files)",
+        )
+        + "<br>"
+        + switch(
+            "withChildren",
+            "Also all levels that depend on the selected ones (children)",
+        )
+        + "<br>"
+        + switch(
+            "retryBroken",
+            "Retry broken files (delete their .broken.txt first, level by level)",
         )
         + "<br>"
         + switch("withParents", "Also missing parent levels")
@@ -156,7 +172,11 @@ async def reprocessSubmit(request):
         raise web.HTTPBadRequest(text="end before start")
     case = start if start == end else f"{start}-{end}"
     allowed = status.statusLevels(config)
-    levels = [l for l in allowed if l in data.getall("levels", [])]
+    picked = set(data.getall("levels", []))
+    if data.get("withChildren"):
+        for l in list(picked & set(allowed)):
+            picked |= set(status.descendants(l, config))
+    levels = [l for l in allowed if l in picked]
     if not levels:
         raise web.HTTPBadRequest(text="no level selected")
     queue = _queue(request)
@@ -172,6 +192,7 @@ async def reprocessSubmit(request):
         force=bool(data.get("force")),
         withParents=bool(data.get("withParents")),
         dryRun=bool(data.get("dryRun")),
+        retryBroken=bool(data.get("retryBroken")),
     )
     job = request.app[uiApp.JOBS].submit(
         f"reprocess {name} {case} {','.join(levels)}",
@@ -344,24 +365,24 @@ async def removeStuck(request):
     raise web.HTTPSeeOther("/queues")
 
 
+def reprocessLink(name, day, level, withChildren=False, retryBroken=False):
+    """Link to the reprocess form with one level (and options) preselected."""
+    q = {"start": day, "levels": level}
+    if withChildren:
+        q["withChildren"] = "1"
+    if retryBroken:
+        q["retryBroken"] = "1"
+    return f"/d/{quote(name)}/reprocess?" + urlencode(q)
+
+
 def dayButtons(name, day, config):
-    """Buttons of the day view: reprocess links per level, quicklooks."""
-    links = {
-        level: f"/d/{quote(name)}/reprocess?"
-        + urlencode(
-            {
-                "start": day,
-                "levels": ",".join(status.descendants(level, config)),
-            }
-        )
-        for level in status.statusLevels(config)
-    }
+    """Quicklook button of the day view (reprocess links: :func:`reprocessLink`)."""
     qlButton = (
         f"<form class='inline' method='post' action='/d/{quote(name)}/quicklooks'>"
         f"<input type='hidden' name='case' value='{day}'>"
         f"<button class='small'>Redraw quicklooks</button></form>"
     )
-    return links, qlButton
+    return qlButton
 
 
 def routes():

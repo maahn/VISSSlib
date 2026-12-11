@@ -267,6 +267,13 @@ def _toDate(x):
     return datetime.datetime.strptime(str(x)[:10], "%Y-%m-%d").date()
 
 
+def _fullCase(config):
+    """Case covering the whole deployment, start to end (or today)."""
+    start = _toDate(config.start)
+    end = datetime.date.today() if str(config.end) == "today" else _toDate(config.end)
+    return f"{start:%Y%m%d}-{end:%Y%m%d}"
+
+
 def _shiftMonth(month, n):
     y, m = int(month[:4]), int(month[4:]) + n
     y, m = y + (m - 1) // 12, (m - 1) % 12 + 1
@@ -324,6 +331,7 @@ async def calendarView(request):
 
     monthName = datetime.date(int(month[:4]), int(month[4:]), 1).strftime("%B %Y")
     case = f"{first:%Y%m%d}-{last:%Y%m%d}"
+    fullCase = _fullCase(config)
     body = (
         crumbs(("Overview", "/"), (name, None)) + f"<h1>{esc(name)}</h1>"
         f"<div class='row' style='margin-bottom:14px'>"
@@ -333,6 +341,10 @@ async def calendarView(request):
         f"<form class='inline' method='post' action='/d/{qn}/refresh'>"
         f"<input type='hidden' name='case' value='{case}'>"
         f"<button class='small primary'>Refresh status</button></form>"
+        f"<form class='inline' method='post' action='/d/{qn}/refresh'>"
+        f"<input type='hidden' name='case' value='{fullCase}'>"
+        f"<button class='small' title='Scan every day of the deployment "
+        f"({fullCase}); can take a while'>Refresh all</button></form>"
         f"<span class='spacer' style='flex:1'></span>"
         f"<a class='btn small' href='/d/{qn}/reprocess?start={first:%Y%m%d}"
         f"&end={last:%Y%m%d}'>Reprocess</a>"
@@ -388,10 +400,13 @@ async def dayView(request):
     )
     from . import process
 
-    rpLinks, qlButton = process.dayButtons(name, day, config)
+    qlButton = process.dayButtons(name, day, config)
     qn = quote(name)
     trs = []
     for r in rows:
+        broken = r["state"] == "broken"
+        only = process.reprocessLink(name, day, r["level"], retryBroken=broken)
+        withKids = process.reprocessLink(name, day, r["level"], True, broken)
         fl = fileLists.get((r["level"], r["camera"]), [])
         details = ""
         if fl:
@@ -406,8 +421,12 @@ async def dayView(request):
             f"<td>{r['nNoData']}</td><td>{r['nBroken']}</td>"
             f"<td>{r['nMissing']}</td><td class='muted'>{fmtTime(r['newest'])}</td>"
             f"<td>{esc(r['reason'])}{details}</td>"
-            f"<td><a class='btn small' href='{esc(rpLinks[r['level']])}' "
-            f"title='reprocess this level and its children'>Reprocess</a></td></tr>"
+            f"<td style='white-space:nowrap'>"
+            f"<a class='btn small' href='{esc(only)}' "
+            f"title='reprocess only this level'>Reprocess</a> "
+            f"<a class='btn small' href='{esc(withKids)}' "
+            f"title='reprocess this level and all levels that depend on it, "
+            f"one after the other'>+ children</a></td></tr>"
         )
     qls = []
     for level, camera, path in quicklooks:
@@ -668,9 +687,8 @@ def createApp(uiSettings, extraConfigs=None):
     app = web.Application(middlewares=[guard])
     app[UI] = uiSettings
     app[DEPLOYMENTS] = Deployments(uiSettings, extraConfigs)
-    app[STORE] = status.StatusStore(
-        os.path.join(uiSettings["stateDir"], "status.sqlite")
-    )
+    os.makedirs(os.path.dirname(uiSettings["statusDb"]), exist_ok=True)
+    app[STORE] = status.StatusStore(uiSettings["statusDb"])
     app[JOBS] = jobs.JobManager(uiSettings)
     app[THROTTLE] = auth.LoginThrottle()
     app.add_routes(

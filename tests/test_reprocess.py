@@ -56,6 +56,56 @@ def test_reprocessForced(deployment, tmp_path):
     assert reprocess.queueDepth(queue) == 0
 
 
+def test_reprocessRetryBroken(deployment, tmp_path):
+    queue = str(tmp_path / "queue")
+    config = VISSSlib.tools.readSettings(deployment)
+    ff = VISSSlib.files.FindFiles("20260110", "leader", config)
+    fTrack = ff.listFiles("level1track")[0]
+    os.remove(fTrack)
+    with open(fTrack + ".broken.txt", "w") as f:
+        f.write("command\nTraceback\nValueError: test failure\n")
+
+    # without retryBroken the sentinel counts as done
+    dry = reprocess.reprocess(
+        deployment,
+        "20260110",
+        ["level1track"],
+        queue,
+        reprocess.LocalWorkers(queue, nJobs=1),
+        dryRun=True,
+    )
+    assert dry["level1track"] == 0
+    # a dry run with retryBroken does not delete it
+    reprocess.reprocess(
+        deployment,
+        "20260110",
+        ["level1track"],
+        queue,
+        reprocess.LocalWorkers(queue, nJobs=1),
+        dryRun=True,
+        retryBroken=True,
+    )
+    assert os.path.exists(fTrack + ".broken.txt")
+
+    workers = reprocess.LocalWorkers(queue, nJobs=1)
+    res = reprocess.reprocess(
+        deployment,
+        "20260110",
+        ["level1track"],
+        queue,
+        workers,
+        nWorkers=1,
+        pollSeconds=1,
+        retryBroken=True,
+    )
+    for p in workers.procs:
+        p.terminate()
+    assert res["level1track"] == 1
+    assert res["broken"] == {"level1track": 0}
+    assert os.path.exists(fTrack)
+    assert not os.path.exists(fTrack + ".broken.txt")
+
+
 def test_metaRotationSerial(tmp_path):
     """metaRotation is run in this process, never queued."""
     queue = str(tmp_path / "queue")

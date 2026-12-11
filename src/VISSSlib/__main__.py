@@ -164,6 +164,7 @@ def main():
             dryRun=args.dry_run,
             maxPasses=args.max_passes,
             pollSeconds=args.poll_seconds,
+            retryBroken=args.retry_broken,
         )
         print(res)
         if any(res.get("broken", {}).values()):

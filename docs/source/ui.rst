@@ -41,6 +41,7 @@ All keys are optional (defaults in :mod:`VISSSlib.ui.settings`)::
 
     mode: slurm                 # local | slurm
     stateDir: ~/.local/state/visss   # jobs, logs, status snapshot, login
+    statusDb: null              # status snapshot; default <stateDir>/status.sqlite
     host: 0.0.0.0
     port: 8094
     auth: true
@@ -65,7 +66,12 @@ All keys are optional (defaults in :mod:`VISSSlib.ui.settings`)::
       extraArgs: []
 
 Keep ``stateDir`` on a local disk: the status snapshot is an SQLite file,
-and SQLite on network file systems is unreliable. Relative paths are relative
+and SQLite on network file systems is unreliable. If the only local disk you
+can write to is cleaned automatically (``/tmp``, ``/var/tmp``: files untouched
+for some days are deleted), put ``stateDir`` on the network disk and only
+``statusDb`` on the local one: the snapshot is rewritten all the time and can
+be rebuilt with *Refresh all*, while the login, certificates and schedule in
+``stateDir`` must not get lost. Relative paths are relative
 to the UI settings file.
 
 Pages

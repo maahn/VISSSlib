@@ -304,6 +304,25 @@ def generateCommands(level, settings, case, queue, camera, skipExisting, withPar
     return out
 
 
+def cleanUpBroken(level, settings, case, queue, camera=None):
+    """
+    Delete the .broken.txt sentinels of a level so that they are retried.
+
+    Returns
+    -------
+    int
+        Number of removed sentinels.
+    """
+    config = tools.readSettings(settings)
+    cameras = [camera] if camera else camerasForLevel(level, config)
+    n = 0
+    for cam in cameras:
+        for dp in products.DataProductRange(level, case, settings, queue, camera=cam):
+            n += len(dp.listBroken())
+            dp.cleanUpBroken()
+    return n
+
+
 def processLevel(
     level,
     settings,
@@ -316,9 +335,15 @@ def processLevel(
     withParents=False,
     dryRun=False,
     pollSeconds=30,
+    retryBroken=False,
 ):
     """
     Process one level completely.
+
+    With ``retryBroken``, the level's .broken.txt sentinels are deleted
+    first (not in a dry run, which only counts them), so the files are made
+    again. This happens right before the level is processed, i.e. after its
+    parents were redone.
 
     Returns
     -------
@@ -326,6 +351,14 @@ def processLevel(
         Number of commands (for metaRotation: days) that were pending.
     """
     import taskqueue
+
+    if retryBroken:
+        if dryRun:
+            nBroken = sum(countBroken(settings, case, [level], queue, camera).values())
+            log.info(f"{level}: would retry {nBroken} broken file(s) [dry run]")
+        else:
+            nBroken = cleanUpBroken(level, settings, case, queue, camera)
+            log.info(f"{level}: removed {nBroken} broken sentinel(s) to retry them")
 
     cmds = generateCommands(
         level, settings, case, queue, camera, skipExisting, withParents
@@ -368,6 +401,7 @@ def reprocess(
     dryRun=False,
     maxPasses=5,
     pollSeconds=30,
+    retryBroken=False,
 ):
     """
     Reprocess levels one after the other, then sweep until nothing is left.
@@ -399,6 +433,10 @@ def reprocess(
         Sweep passes after the first pass (default 5).
     pollSeconds : int, optional
         Queue polling interval.
+    retryBroken : bool, optional
+        Delete the .broken.txt sentinels of each level right before its
+        first pass so the files are retried (default False). Files that
+        break again are not retried in the sweep passes.
 
     Returns
     -------
@@ -435,6 +473,7 @@ def reprocess(
             workers,
             nWorkers,
             skipExisting=skipExisting,
+            retryBroken=retryBroken,
             **kw,
         )
     result["passes"] = 0

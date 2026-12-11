@@ -349,6 +349,33 @@ def dayStatus(config, day, levels=None, fileQueue=None, knownIssues=None, lagDay
     finally:
         if tmpQueue is not None:
             shutil.rmtree(tmpQueue, ignore_errors=True)
+    _inheritOutdated(rows, config)
+    return rows
+
+
+def _inheritOutdated(rows, config):
+    """
+    Mark complete products outdated if a parent is outdated.
+
+    ``DataProduct.allComplete`` only compares a product with its direct
+    parents, so level2track looks up to date when it is newer than
+    level1track even if level1track itself is older than level1match. A
+    product built from an outdated parent will be rebuilt once the parent
+    is, so it is outdated too. Rows are in processing order, so the state
+    passes down the whole chain in one sweep. Parents not in ``rows`` (e.g.
+    levels left out of the scan) are ignored.
+    """
+    byKey = {f"{r['camera']}_{r['level']}": r for r in rows}
+    for r in rows:
+        if r["state"] != "complete":
+            continue
+        parents = tools.LEVEL_REGISTRY[r["level"]]["parents"](r["camera"], config)
+        stale = [p for p in parents if p in byKey and byKey[p]["state"] == "outdated"]
+        if stale:
+            r["state"] = "outdated"
+            r["reason"] = "parent outdated: " + ", ".join(
+                p.split("_", 1)[1] + " " + p.split("_", 1)[0] for p in stale
+            )
     return rows
 
 

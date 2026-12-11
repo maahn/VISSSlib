@@ -69,3 +69,25 @@ def test_descendants(deployment):
     assert d[0] == "level1match" and "level2track" in d and "allDone" in d
     assert "level1detect" not in d and "level2detect" not in d
     assert "level2detect" in status.descendants("level1detect", config)
+
+
+def test_inheritOutdated(deployment):
+    config = VISSSlib.tools.readSettings(str(deployment / "test_0.6.yaml"))
+
+    def row(level, state):
+        return dict(level=level, camera="leader", state=state, reason="")
+
+    rows = [
+        row("level1match", "complete"),
+        row("level1track", "outdated"),
+        row("level2match", "complete"),
+        row("level2track", "complete"),
+        row("allDone", "complete"),
+    ]
+    status._inheritOutdated(rows, config)
+    st = {r["level"]: r["state"] for r in rows}
+    assert st["level1match"] == "complete"
+    assert st["level2match"] == "complete"
+    assert st["level2track"] == "outdated"
+    assert "level1track" in rows[3]["reason"]
+    assert st["allDone"] == "outdated"

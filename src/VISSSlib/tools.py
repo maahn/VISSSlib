@@ -3973,6 +3973,11 @@ For information about the commands, run
         "--force", action="store_true", help="Redo all files in the first pass"
     )
     p.add_argument("--with-parents", action="store_true")
+    p.add_argument(
+        "--retry-broken",
+        action="store_true",
+        help="Delete .broken.txt sentinels of each level before processing it",
+    )
     p.add_argument("--dry-run", action="store_true", help="Only count commands")
     p.add_argument("--max-passes", type=int, default=5)
     p.add_argument("--poll-seconds", type=int, default=30)

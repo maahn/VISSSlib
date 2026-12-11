@@ -13,6 +13,10 @@ DEFAULTS: dict[str, Any] = {
     "mode": "local",
     # state (job records, logs, status snapshot, login); keep on a local disk
     "stateDir": "~/.local/state/visss",
+    # status snapshot (SQLite); default <stateDir>/status.sqlite. SQLite is
+    # unreliable on network file systems: if stateDir is on NFS, put it on a
+    # local disk. It can be thrown away and rebuilt ("Refresh all").
+    "statusDb": None,
     "host": "127.0.0.1",
     "port": 8094,
     # shared password login; set it with python -m VISSSlib ui --set-password
@@ -100,6 +104,8 @@ def load(path=None, **overrides):
     if not os.path.isabs(stateDir) and "_file" in s:
         stateDir = os.path.join(os.path.dirname(s["_file"]), stateDir)
     s["stateDir"] = os.path.abspath(stateDir)
+    if s["statusDb"] is None:
+        s["statusDb"] = os.path.join(s["stateDir"], "status.sqlite")
     for name, q in s["queues"].items():
         if q is None:
             q = os.path.join(s["stateDir"], "queues", name)
@@ -107,7 +113,7 @@ def load(path=None, **overrides):
         if not os.path.isabs(q) and "_file" in s:
             q = os.path.join(os.path.dirname(s["_file"]), q)
         s["queues"][name] = os.path.abspath(q)
-    for k in ["sslCert", "sslKey"]:
+    for k in ["sslCert", "sslKey", "statusDb"]:
         if s[k] is not None:
             f = os.path.expanduser(s[k])
             if not os.path.isabs(f) and "_file" in s:

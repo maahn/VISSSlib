@@ -1,4 +1,5 @@
 import asyncio
+import os
 import shutil
 import sys
 import time
@@ -48,6 +49,10 @@ def test_settings(tmp_path):
     assert s["mode"] == "slurm" and s["port"] == 9000
     assert s["slurm"]["partition"] == "pq2" and s["slurm"]["cpusPerTask"] == 1
     assert list(uiSettings.findConfigs(s)) == ["a"]
+    assert s["statusDb"] == os.path.join(s["stateDir"], "status.sqlite")
+    s = uiSettings.load(str(f), stateDir="state", statusDb="db/status.sqlite")
+    assert s["stateDir"] == str(tmp_path / "state")
+    assert s["statusDb"] == str(tmp_path / "db" / "status.sqlite")
     f.write_text("nonsense: 1\n")
     with pytest.raises(ValueError):
         uiSettings.load(str(f))
@@ -270,10 +275,40 @@ def test_reprocessFromUI(tmp_path, deployment):
         r = await client.get("/d/test_0.6/day/20260110")
         text = await r.text()
         assert "Redraw quicklooks" in text
-        assert "levels=level1match%2Clevel1track%2Clevel2match" in text
+        assert "levels=level1match&amp;withChildren=1" in text
+        assert "levels=level1match'" in text
         r = await client.get("/d/test_0.6/reprocess?start=20260110&levels=level2track")
         text = await r.text()
         assert "value='level2track' checked" in text
+        assert "name='withChildren'>" in text
+        r = await client.get(
+            "/d/test_0.6/reprocess?start=20260110&levels=level2track"
+            "&withChildren=1&retryBroken=1"
+        )
+        text = await r.text()
+        assert "name='withChildren' checked" in text
+        assert "name='retryBroken' checked" in text
+        r = await client.post(
+            "/d/test_0.6/reprocess",
+            data={
+                "start": "20260110",
+                "levels": "level1track",
+                "withChildren": "on",
+                "retryBroken": "on",
+                "dryRun": "on",
+            },
+            allow_redirects=False,
+        )
+        assert r.status == 303
+        job = app[uiApp.JOBS].get(r.headers["Location"].split("/")[-1])
+        lv = job["argv"][job["argv"].index("--levels") + 1].split(",")
+        assert lv[0] == "level1track" and "level2track" in lv and "allDone" in lv
+        assert "level1match" not in lv and "level2match" not in lv
+        assert "--retry-broken" in job["argv"]
+        for _ in range(300):
+            if app[uiApp.JOBS].get(job["id"])["state"] in jobs.FINAL:
+                break
+            await asyncio.sleep(1)
         assert "value='level1track'>" in text
         assert "metaRotation · local, serial" in text
         r = await client.post(

@@ -11,7 +11,9 @@ to
 * start workers for the ``scheduled`` queue (only inside the time window, up
   to ``maxWorkers``), and stop them at the end of the window,
 * run the cheap steps for a deployment after the data sync copied new data
-  (its state files, ``syncStates``).
+  (its state files, ``syncStates``),
+* refresh the status snapshot of a deployment after its pass or realtime job
+  ended (:func:`_statusAfterJobs`).
 
 With ``dryRun: true`` (the default) nothing is processed, queued or started:
 the pass only reports what it would do and the tick only logs its decisions.
@@ -482,6 +484,104 @@ def _startRealtime(uiSettings, schedule, name, settingsFile, jobs):
     )
 
 
+#: job kinds after which the status of their deployment is scanned
+STATUS_AFTER = ("pass", "realtime")
+
+
+def statusArgv(uiSettings, path, days):
+    """Command of a status scan of the last ``days`` days into the snapshot."""
+    return [
+        uiSettings["python"],
+        "-m",
+        "VISSSlib",
+        "status",
+        path,
+        str(days),
+        "--db",
+        uiSettings["statusDb"],
+    ]
+
+
+def _statusAfterJobs(uiSettings, schedule, state, deployments, jobs, queue, now):
+    """
+    Scan the status of a deployment after its pass or realtime job ended.
+
+    A finished realtime job is scanned at the next tick (it processes
+    directly). A pass only fills the ``scheduled`` queue, so its scan waits
+    until the queue is drained (no tasks, none in progress) or the worker
+    window is closed (nothing changes until the next night). The days are
+    the job's: ``lookback`` for a pass, ``realtimeDays`` for realtime. Dry
+    run passes change nothing and are not followed by a scan. Scans are read
+    only, so they also run when the schedule is in dry run.
+
+    The ids of finished jobs already handled are kept in ``state`` (only the
+    recent ones); pending scans in ``state["statusPending"]``.
+
+    Returns
+    -------
+    list of str
+        Decisions for the scheduler log.
+    """
+    from . import reprocess
+    from .ui.jobs import FINAL
+
+    finished = [
+        j
+        for j in jobs.list(200)
+        if j.get("kind") in STATUS_AFTER and j.get("state") in FINAL
+    ]
+    seen = state.get("statusSeen")
+    state["statusSeen"] = [j["id"] for j in finished]
+    if seen is None:
+        # first tick with this step: no scans for jobs that ended long ago
+        return []
+    pending = state.setdefault("statusPending", {})
+    seen = set(seen)
+    for j in finished:
+        name = j.get("deployment")
+        if j["id"] in seen or name not in deployments or "--dry-run" in j["argv"]:
+            continue
+        isPass = j["kind"] == "pass"
+        days = lookbackOf(schedule, name) if isPass else schedule["realtimeDays"]
+        p = pending.setdefault(name, {"days": 0, "afterQueue": False})
+        p["days"] = max(p["days"], int(days))
+        p["afterQueue"] = p["afterQueue"] or isPass
+
+    msgs = []
+    ready = None
+    for name in list(pending):
+        p = pending[name]
+        if name not in deployments:
+            del pending[name]
+            continue
+        if p["afterQueue"]:
+            if ready is None:
+                drained = (
+                    reprocess.queueDepth(queue) == 0
+                    and reprocess.processingCount(queue) == 0
+                )
+                ready = drained or not inWindow(schedule, now)
+            if not ready:
+                continue
+        busy = [
+            j
+            for j in jobs.active(deployment=name)
+            if j.get("kind") in STATUS_AFTER + ("status",)
+        ]
+        if busy:
+            continue  # after the running job / scan
+        jobs.submit(
+            f"status {name} {p['days']}",
+            statusArgv(uiSettings, deployments[name], p["days"]),
+            deployment=name,
+            kind="status",
+            executor="local",  # status scans only read files
+        )
+        del pending[name]
+        msgs.append(f"status {name}: scanning the last {p['days']} days")
+    return msgs
+
+
 def tick(uiSettings, now=None, jobs=None):
     """
     One scheduler round; see the module documentation.
@@ -558,7 +658,10 @@ def tick(uiSettings, now=None, jobs=None):
         _startRealtime(uiSettings, schedule, name, deployments[name], jobs)
         msgs.append(f"sync {name} {finished}: started realtime steps")
 
-    # 3. workers of the scheduled queue
+    # 3. status snapshot after finished passes and realtime runs
+    msgs += _statusAfterJobs(uiSettings, schedule, state, deployments, jobs, queue, now)
+
+    # 4. workers of the scheduled queue
     window = inWindow(schedule, now)
     wantStop = schedule["paused"] or (schedule["stopAtWindowEnd"] and not window)
     hasStop = os.path.exists(stopFile(queue))

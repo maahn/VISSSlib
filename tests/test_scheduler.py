@@ -111,6 +111,7 @@ def test_tickDryRun(ui):
         passTimes=["03:00"],
     )
     jobs = mock.Mock()
+    jobs.list.return_value = []
     jobs.active.return_value = []
     queue = ui["queues"]["scheduled"]
 
@@ -138,6 +139,7 @@ def test_tickStop(ui):
     _schedule(ui, dryRun=False, passTimes=[])
     queue = ui["queues"]["scheduled"]
     jobs = mock.Mock()
+    jobs.list.return_value = []
     jobs.active.return_value = []
     scheduler.tick(ui, now=D(2026, 11, 30, 12, 0), jobs=jobs)
     assert os.path.exists(scheduler.stopFile(queue))
@@ -267,6 +269,7 @@ def test_tickSyncStates(ui):
         },
     )
     jobs = mock.Mock()
+    jobs.list.return_value = []
     jobs.active.return_value = []
     now = D(2026, 11, 30, 12, 0)
 
@@ -313,3 +316,58 @@ def test_validateSyncStates():
         scheduler.validateSchedule(s)
     s["syncStates"] = {"a_v1": ["/abs/*.json"]}
     scheduler.validateSchedule(s)
+
+
+def test_tickStatusAfterJobs(ui):
+    _schedule(ui, allow=["test_0.6"], passTimes=["03:00"], lookback=7)
+    queue = ui["queues"]["scheduled"]
+    jobs = mock.Mock()
+    jobs.active.return_value = []
+
+    def job(i, kind, state="done", argv=()):
+        return dict(
+            id=i, kind=kind, state=state, deployment="test_0.6", argv=list(argv)
+        )
+
+    old = job("0", "realtime")
+    jobs.list.return_value = [old]
+    now = D(2026, 11, 30, 12, 0)  # outside the worker window
+
+    def statusCalls(msgs):
+        return [m for m in msgs if m.startswith("status")]
+
+    # first tick: jobs that ended before are not scanned
+    assert statusCalls(scheduler.tick(ui, now=now, jobs=jobs)) == []
+
+    # finished realtime run: scanned at the next tick, once
+    jobs.list.return_value = [job("1", "realtime"), old]
+    msgs = scheduler.tick(ui, now=now, jobs=jobs)
+    assert statusCalls(msgs) == ["status test_0.6: scanning the last 3 days"]
+    argv = jobs.submit.call_args[0][1]
+    assert argv[3:6] == ["status", ui["configs"][0], "3"]
+    assert argv[6:] == ["--db", ui["statusDb"]]
+    assert jobs.submit.call_args[1]["kind"] == "status"
+    jobs.submit.reset_mock()
+    assert statusCalls(scheduler.tick(ui, now=now, jobs=jobs)) == []
+
+    # running and dry run jobs: no scan
+    jobs.list.return_value = [
+        job("3", "pass", argv=["--dry-run"]),
+        job("2", "pass", state="running"),
+        job("1", "realtime"),
+    ]
+    assert statusCalls(scheduler.tick(ui, now=now, jobs=jobs)) == []
+
+    # finished pass: waits while the queue has tasks inside the window
+    jobs.list.return_value[1] = job("2", "pass")
+    open(os.path.join(queue, "queue", "0--a.json"), "w").write("{}")
+    inWin = D(2026, 11, 30, 20, 0)
+    assert statusCalls(scheduler.tick(ui, now=inWin, jobs=jobs)) == []
+    # a status scan already running: waits as well
+    os.remove(os.path.join(queue, "queue", "0--a.json"))
+    jobs.active.return_value = [dict(id="s", kind="status")]
+    assert statusCalls(scheduler.tick(ui, now=inWin, jobs=jobs)) == []
+    jobs.active.return_value = []
+    msgs = scheduler.tick(ui, now=inWin, jobs=jobs)
+    assert statusCalls(msgs) == ["status test_0.6: scanning the last 7 days"]
+    assert statusCalls(scheduler.tick(ui, now=inWin, jobs=jobs)) == []

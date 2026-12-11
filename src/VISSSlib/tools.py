@@ -254,7 +254,10 @@ DEFAULT_SETTINGS = {
     "longitude": None,
     "altitude": None,
     "aux": {
-        "arm": {},
+        "ARM": {
+            "site": None,  # ARM site + facility prefix, e.g. "guc" + "M1"
+            "user": None,  # ARM Live user/token for downloads
+        },
         "cloudnet": {
             "site": None,
         },
@@ -627,8 +630,11 @@ def readSettings(fname):
             for key in loadedSettings.keys():
                 if key not in default_keys:
                     # Skip keys in exception_top (top-level) and any key under 'rotate'
-                    if (len(key) == 1 and key[0] in exception_top) or (
-                        len(key) > 0 and key[0] in ["rotate"]
+                    # and the date keys of aux.radar.calibrationOffset
+                    if (
+                        (len(key) == 1 and key[0] in exception_top)
+                        or (len(key) > 0 and key[0] in ["rotate"])
+                        or key[:3] == ("aux", "radar", "calibrationOffset")
                     ):
                         continue
                     log.warning(

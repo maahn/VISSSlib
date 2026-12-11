@@ -3,6 +3,7 @@ import datetime
 import json
 import os
 import shutil
+import time
 from unittest import mock
 
 import pytest
@@ -171,6 +172,7 @@ def test_cron(ui, tmp_path):
     assert all(scheduler.CRON_TAG in l for l in lines)
     assert "scheduler.tick --ui-settings" in lines[0]
     assert "* umask 002; " in lines[0] and "(umask 002; nohup " in lines[1]
+    assert "pgrep -f '^[^ ]*python[^ ]* -m VISSSlib ui --ui-settings" in lines[1]
     with (
         mock.patch.object(
             scheduler,
@@ -183,6 +185,35 @@ def test_cron(ui, tmp_path):
     written = run.call_args[1]["input"].splitlines()
     assert written[0] == "0 1 * * * other" and len(written) == 3
     assert "x # VISSS-UI old" not in run.call_args[1]["input"]
+
+
+def test_cronGroupAndWatchdog(ui, tmp_path):
+    import subprocess
+
+    ui["_file"] = str(tmp_path / "ui.yaml")
+    ui["group"] = "ag_maahn"
+    tick, watchdog = scheduler.cronLines(ui)
+    assert " sg ag_maahn -c 'umask 002; " in tick
+    assert "|| sg ag_maahn -c 'umask 002; nohup " in watchdog
+    # run the watchdog's command the way cron does (sh -c) with a fake
+    # python: it must not find itself and has to start the "UI"
+    marker = tmp_path / "started"
+    fake = tmp_path / "python"
+    fake.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    fake.chmod(0o755)
+    ui["python"] = str(fake)
+    ui["group"] = None
+    os.makedirs(ui["stateDir"], exist_ok=True)  # for ui.log
+    cmd = scheduler.cronLines(ui)[1].split(" ", 5)[5]
+    cmd = cmd.split(scheduler.CRON_TAG)[0]
+    subprocess.run(["sh", "-c", cmd], check=True, timeout=30)
+    for _ in range(50):
+        if marker.exists():
+            break
+        time.sleep(0.1)
+    assert marker.exists()
+    for line in scheduler.cronLines(ui):
+        assert subprocess.run(["sh", "-n", "-c", line.split(" ", 5)[5]]).returncode == 0
 
 
 def test_schedulePage(ui):

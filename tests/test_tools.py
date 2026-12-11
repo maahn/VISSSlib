@@ -103,6 +103,30 @@ class TestIsBadPeriod:
         assert VISSSlib.tools.isBadPeriod("20260629", config, product="metaRotation")[0] is True
         assert VISSSlib.tools.isBadPeriod("20260630", config, product="metaRotation")[0] is False
 
+    @pytest.mark.unit
+    def test_date_only_bounds_for_file_levels(self, tmp_path):
+        """Date-only bounds with a per-file level (case YYYYMMDD-HHMMSS) used
+        to crash: "20260628" was padded to "202606280000000"."""
+        from helpers import makeSyntheticConfig
+
+        config = makeSyntheticConfig(
+            tmp_path,
+            badData=[{"start": "20260628", "end": "20260629", "reason": "test", "products": None}],
+        )
+        bad = lambda case: VISSSlib.tools.isBadPeriod(case, config, product="level1detect")[0]
+        assert bad("20260627-235000") is False
+        assert bad("20260628-000000") is True
+        assert bad("20260629-235000") is True
+        assert bad("20260630-000000") is False
+        config = makeSyntheticConfig(
+            tmp_path,
+            badData=[{"start": "20260628-120000", "end": "20260628-130000", "reason": "t", "products": None}],
+        )
+        bad = lambda case: VISSSlib.tools.isBadPeriod(case, config, product="level1detect")[0]
+        assert bad("20260628-115000") is False
+        assert bad("20260628-130000") is True
+        assert bad("20260628-131000") is False
+
 
 class TestRunCommandInQueueTerminalArtifact:
     """runCommandInQueue used to treat a clean subprocess exit code alone as

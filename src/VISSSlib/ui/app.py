@@ -1,7 +1,6 @@
 """aiohttp application: pages for overview, calendar, day, config and jobs."""
 
 import asyncio
-import calendar as cal
 import datetime
 import os
 import re
@@ -115,8 +114,8 @@ def saveHidden(uiSettings, names):
 
 def overviewOrder(entries):
     """
-    Order of the overview: live deployments first (by name), then ended
-    ones, latest end first, then those whose settings cannot be read.
+    Order of the overview: live deployments first, then the others (also
+    those whose settings cannot be read), each by name.
 
     Parameters
     ----------
@@ -125,12 +124,8 @@ def overviewOrder(entries):
 
     def key(e):
         name, config = e
-        if config is None:
-            return (2, 0, name)
-        if str(config.end) == "today":
-            return (0, 0, name)
-        end = _toDate(config.end)
-        return (1, -end.toordinal() if end else 0, name)
+        live = config is not None and str(config.end) == "today"
+        return (not live, name)
 
     return sorted(entries, key=key)
 
@@ -351,47 +346,41 @@ async def setHidden(request):
     raise web.HTTPSeeOther("/")
 
 
-def _monthRange(month, config):
-    year, mon = int(month[:4]), int(month[4:])
-    first = datetime.date(year, mon, 1)
-    last = datetime.date(year, mon, cal.monthrange(year, mon)[1])
-    start = _toDate(config.start)
-    end = datetime.date.today() if str(config.end) == "today" else _toDate(config.end)
-    return max(first, start or first), min(last, end or last)
-
-
 def _toDate(x):
     if x is None:
         return None
     return datetime.datetime.strptime(str(x)[:10], "%Y-%m-%d").date()
 
 
-def _fullCase(config):
-    """Case covering the whole deployment, start to end (or today)."""
+def _deploymentDays(config):
+    """First and last day of a deployment (last: today if it is live)."""
     start = _toDate(config.start)
     end = datetime.date.today() if str(config.end) == "today" else _toDate(config.end)
+    return start, end
+
+
+def _fullCase(config):
+    """Case covering the whole deployment, start to end (or today)."""
+    start, end = _deploymentDays(config)
     return f"{start:%Y%m%d}-{end:%Y%m%d}"
 
 
-def _shiftMonth(month, n):
-    y, m = int(month[:4]), int(month[4:]) + n
-    y, m = y + (m - 1) // 12, (m - 1) % 12 + 1
-    return f"{y:04d}{m:02d}"
-
-
 async def calendarView(request):
+    """
+    All days of a deployment (newest first) x levels and cameras, from the
+    status snapshot, with a header row per month (anchor ``#mYYYYMM``).
+    """
     name = request.match_info["dep"]
     deps = request.app[DEPLOYMENTS]
     config = deps.config(name)
+    qn = quote(name)
     month = request.query.get("month")
-    if month is None:
-        end = (
-            datetime.date.today() if str(config.end) == "today" else _toDate(config.end)
-        )
-        month = end.strftime("%Y%m")
-    if not MONTH_RE.match(month):
-        raise web.HTTPBadRequest(text="month must be YYYYMM")
-    first, last = _monthRange(month, config)
+    if month is not None:
+        # old month links: jump to that month
+        if not MONTH_RE.match(month):
+            raise web.HTTPBadRequest(text="month must be YYYYMM")
+        raise web.HTTPFound(f"/d/{qn}#m{month}")
+    first, last = _deploymentDays(config)
     levels = status.statusLevels(config)
     cols = [(l, c) for l in levels for c in status.camerasForLevel(l, config)]
 
@@ -404,55 +393,63 @@ async def calendarView(request):
         f"<th class='lvl'>{esc(l)} {'L' if c == 'leader' else 'F'}</th>"
         for l, c in cols
     )
-    qn = quote(name)
     rows = []
-    d = first
-    while d <= last:
+    d = last
+    month = None
+    while d >= first:
+        if d.strftime("%Y%m") != month:
+            month = d.strftime("%Y%m")
+            rows.append(
+                f"<tr class='mon' id='m{month}'><td colspan='{len(cols) + 1}'>"
+                f"{d:%B %Y}</td></tr>"
+            )
         day = d.strftime("%Y%m%d")
         tds = []
         for l, c in cols:
             r = cells.get((day, l, c))
             st = r.state if r is not None else None
-            bg = STATE_COLORS[st][0] if st else "var(--surface2)"
             tip = f"{l} {c}: {st or 'not scanned'}"
             if r is not None and r.reason:
                 tip += f" - {r.reason[:300]}"
-            tds.append(
-                f"<td><a class='cell' style='background:{bg}' title='{esc(tip)}' "
-                f"href='/d/{qn}/day/{day}'></a></td>"
-            )
+            tds.append(f"<td class='c s-{st or 'none'}' title='{esc(tip)}'></td>")
         we = " we" if d.weekday() >= 5 else ""
         rows.append(
-            f"<tr><td class='day{we}'><a href='/d/{qn}/day/{day}'>"
-            f"{d:%a %d}</a></td>{''.join(tds)}</tr>"
+            f"<tr class='day' data-day='{day}'><td class='day{we}'>"
+            f"<a href='/d/{qn}/day/{day}'>{d:%a %d}</a></td>{''.join(tds)}</tr>"
         )
-        d += datetime.timedelta(days=1)
+        d -= datetime.timedelta(days=1)
 
-    monthName = datetime.date(int(month[:4]), int(month[4:]), 1).strftime("%B %Y")
-    case = f"{first:%Y%m%d}-{last:%Y%m%d}"
+    ui = request.app[UI]
+    recent = (
+        f"{max(first, last - datetime.timedelta(days=ui['statusDays'] - 1)):%Y%m%d}"
+    )
+    recentCase = f"{recent}-{last:%Y%m%d}"
     fullCase = _fullCase(config)
     body = (
         crumbs(("Overview", "/"), (name, None)) + f"<h1>{esc(name)}</h1>"
         f"<div class='row' style='margin-bottom:14px'>"
-        f"<a class='btn small' href='?month={_shiftMonth(month, -1)}'>&larr;</a>"
-        f"<b style='min-width:130px;text-align:center'>{monthName}</b>"
-        f"<a class='btn small' href='?month={_shiftMonth(month, 1)}'>&rarr;</a>"
         f"<form class='inline' method='post' action='/d/{qn}/refresh'>"
-        f"<input type='hidden' name='case' value='{case}'>"
-        f"<button class='small primary'>Refresh status</button></form>"
+        f"<input type='hidden' name='case' value='{recentCase}'>"
+        f"<button class='small primary'>Refresh last {ui['statusDays']} days"
+        f"</button></form>"
         f"<form class='inline' method='post' action='/d/{qn}/refresh'>"
         f"<input type='hidden' name='case' value='{fullCase}'>"
         f"<button class='small' title='Scan every day of the deployment "
         f"({fullCase}); can take a while'>Refresh all</button></form>"
         f"<span class='spacer' style='flex:1'></span>"
-        f"<a class='btn small' href='/d/{qn}/reprocess?start={first:%Y%m%d}"
-        f"&end={last:%Y%m%d}'>Reprocess</a>"
+        f"<a class='btn small' href='/d/{qn}/reprocess'>Reprocess</a>"
         f"<a class='btn small' href='/d/{qn}/align'>Camera alignment</a>"
         f"<a class='btn small' href='/d/{qn}/config'>Settings</a></div>"
         f"{legend()}"
-        f"<div class='panel' style='overflow-x:auto;display:inline-block;"
-        f"max-width:100%'><table class='cal'><tr><th></th>"
-        f"{head}</tr>{''.join(rows)}</table></div>"
+        f"<div class='panel calwrap'><table class='cal all'><thead><tr><th></th>"
+        f"{head}</tr></thead><tbody id='cal'>{''.join(rows)}</tbody></table></div>"
+        # a click anywhere in a day row opens the day
+        "<script>document.getElementById('cal').addEventListener('click',e=>{"
+        "const tr=e.target.closest('tr.day');if(tr&&e.target.tagName!=='A')"
+        f"location.href='/d/{qn}/day/'+tr.dataset.day}});"
+        # jump to #mYYYYMM inside the scrolling panel
+        "if(location.hash){const m=document.getElementById(location.hash.slice(1));"
+        "if(m)m.scrollIntoView({block:'start'})}</script>"
     )
     return page(request, name, body)
 
@@ -548,8 +545,8 @@ async def dayView(request):
     body = (
         crumbs(
             ("Overview", "/"),
-            (name, f"/d/{qn}?month={day[:6]}"),
-            (f"{d:%B %Y}", f"/d/{qn}?month={day[:6]}"),
+            (name, f"/d/{qn}#m{day[:6]}"),
+            (f"{d:%B %Y}", f"/d/{qn}#m{day[:6]}"),
         )
         + f"<h1>{d:%A, %d %B %Y}</h1>"
         f"<div class='row' style='margin-bottom:14px'>"

@@ -202,7 +202,7 @@ async def reprocessSubmit(request):
         # the orchestrator runs here: it runs metaRotation itself, day after
         # day, and starts the workers (local or SLURM)
         executor="local",
-        link=f"/d/{quote(name)}?month={start[:6]}",
+        link=f"/d/{quote(name)}#m{start[:6]}",
     )
     raise web.HTTPSeeOther(f"/jobs/{job['id']}")
 

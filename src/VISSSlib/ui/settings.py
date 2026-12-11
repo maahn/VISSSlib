@@ -37,6 +37,11 @@ DEFAULTS: dict[str, Any] = {
     # umask of all jobs and of the cron lines, so that new files are group
     # writable (quote it: an unquoted 002 is read as a number by YAML)
     "umask": "002",
+    # group of all new files: the cron lines run the tick and the UI with
+    # ``sg <group>``, so the UI, its jobs and SLURM jobs have it as primary
+    # group (also for files moved in from a temporary directory, which keep
+    # their group). None: the user's primary group
+    "group": None,
     # task queues; must be on a file system the workers see (SLURM: shared).
     # default: <stateDir>/queues/<name>
     "queues": {"reprocess": None, "scheduled": None},

@@ -736,13 +736,26 @@ def isBadPeriod(case, config, product=None):
             ) + datetime.timedelta(days=1)
             inRange = start <= case_dt < end
         else:
-            start = datetime.datetime.strptime(
-                str(period.start).ljust(15, "0"), "%Y%m%d-%H%M%S"
-            )
-            end = datetime.datetime.strptime(
-                str(period.end).ljust(15, "0"), "%Y%m%d-%H%M%S"
-            )
-            inRange = start <= case_dt <= end
+            # per-file levels: bounds are "YYYYMMDD[-HHMMSS]"; a date-only
+            # bound covers the whole day (date-only end: up to, not
+            # including, the next midnight). Padding a date-only bound to
+            # 15 characters made "20260628000000" without the "-", which
+            # strptime rejects (crashed incheon_v1).
+            def _bound(x):
+                x = str(x)
+                if "-" in x:
+                    return (
+                        datetime.datetime.strptime(x.ljust(15, "0"), "%Y%m%d-%H%M%S"),
+                        False,
+                    )
+                return datetime.datetime.strptime(x, "%Y%m%d"), True
+
+            start, _ = _bound(period.start)
+            end, endDateOnly = _bound(period.end)
+            if endDateOnly:
+                inRange = start <= case_dt < end + datetime.timedelta(days=1)
+            else:
+                inRange = start <= case_dt <= end
 
         if not inRange:
             continue

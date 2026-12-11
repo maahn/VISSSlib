@@ -67,7 +67,9 @@ def statusLevels(config):
     """
     Levels shown in the status table of a deployment, in processing order.
 
-    Matching levels are left out if ``level1match.processL1match`` is False.
+    Matching levels are left out if ``level1match.processL1match`` is False,
+    level3combinedRiming also if ``level3.combinedRiming.processRetrieval``
+    is False (the same rule as for the parents of allDone).
     """
     matchLevels = [
         "metaRotation",
@@ -81,6 +83,11 @@ def statusLevels(config):
         if level in _SKIP_LEVELS:
             continue
         if level in matchLevels and not config.level1match.processL1match:
+            continue
+        if level == "level3combinedRiming" and not (
+            config.level1match.processL1match
+            and config.level3.combinedRiming.processRetrieval
+        ):
             continue
         levels.append(level)
     return levels
@@ -564,13 +571,22 @@ class StatusStore:
         return sqlite3.connect(self.path, timeout=30)
 
     def write(self, deployment, df):
-        """Insert or replace the rows of :func:`scan` for a deployment."""
+        """
+        Replace the rows of the days in ``df`` (rows of :func:`scan`) for a
+        deployment. Whole days are replaced, so levels no longer scanned
+        (e.g. switched off in the settings) do not linger.
+        """
         now = datetime.datetime.now(datetime.timezone.utc).timestamp()
         recs = [
             tuple([deployment] + [_plain(r[c]) for c in self._COLUMNS] + [now])
             for r in df.to_dict("records")
         ]
+        days = sorted(set(df["day"])) if len(df) else []
         with self._connect() as con:
+            con.executemany(
+                "DELETE FROM status WHERE deployment = ? AND day = ?",
+                [(deployment, d) for d in days],
+            )
             con.executemany(
                 f"INSERT OR REPLACE INTO status VALUES "
                 f"({','.join(['?'] * (len(self._COLUMNS) + 2))})",

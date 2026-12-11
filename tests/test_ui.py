@@ -70,9 +70,19 @@ def test_pages(tmp_path, deployment):
         r = await client.get("/")
         text = await r.text()
         assert r.status == 200 and "test_0.6" in text and "Last scan" in text
-        r = await client.get("/d/test_0.6?month=202601")
+        r = await client.get("/d/test_0.6")
         text = await r.text()
-        assert r.status == 200 and "20260110" in text and "level1detect" in text
+        assert r.status == 200 and "data-day='20260110'" in text
+        assert "level1detect" in text
+        # whole deployment (2025-11-20 ... 2026-01-12), newest first
+        assert "id='m202511'" in text and "id='m202601'" in text
+        assert text.index("data-day='20260112'") < text.index("data-day='20251120'")
+        assert "data-day='20251119'" not in text and "data-day='20260113'" not in text
+        assert "s-complete" in text and "?month=" not in text
+        # old month links jump to the month
+        r = await client.get("/d/test_0.6?month=202512", allow_redirects=False)
+        assert r.status == 302 and r.headers["Location"] == "/d/test_0.6#m202512"
+        assert (await client.get("/d/test_0.6?month=x")).status == 400
         r = await client.get("/d/test_0.6/day/20260110")
         text = await r.text()
         assert r.status == 200 and "level1detect_V1.2" in text
@@ -106,7 +116,7 @@ def test_overviewOrder():
         ("live_a", Dict(end="today")),
     ]
     order = [n for n, _ in uiApp.overviewOrder(entries)]
-    assert order == ["live_a", "live_b", "new", "old", "broken"]
+    assert order == ["live_a", "live_b", "broken", "new", "old"]
 
 
 def test_hideDeployment(tmp_path, deployment):
@@ -122,7 +132,7 @@ def test_hideDeployment(tmp_path, deployment):
         assert "action='/d/test_0.6/show'" in text
         assert "No deployments found" not in text
         # still reachable
-        assert (await client.get("/d/test_0.6?month=202601")).status == 200
+        assert (await client.get("/d/test_0.6")).status == 200
         await client.post("/d/test_0.6/show", allow_redirects=False)
         assert uiApp.loadHidden(ui) == set()
         assert (await client.post("/d/nope/hide")).status == 404

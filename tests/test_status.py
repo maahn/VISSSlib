@@ -91,3 +91,46 @@ def test_inheritOutdated(deployment):
     assert st["level2track"] == "outdated"
     assert "level1track" in rows[3]["reason"]
     assert st["allDone"] == "outdated"
+
+
+def test_statusLevelsLevel3(deployment):
+    config = VISSSlib.tools.readSettings(str(deployment / "test_0.6.yaml"))
+    config.level3.combinedRiming.processRetrieval = False
+    assert "level3combinedRiming" not in status.statusLevels(config)
+    config.level3.combinedRiming.processRetrieval = True
+    assert "level3combinedRiming" in status.statusLevels(config)
+    config.level1match.processL1match = False
+    assert "level3combinedRiming" not in status.statusLevels(config)
+
+
+def test_storeReplacesDays(tmp_path):
+    import pandas as pd
+
+    store = status.StatusStore(str(tmp_path / "s.sqlite"))
+
+    def rows(day, levels):
+        return pd.DataFrame(
+            [
+                dict(
+                    day=day,
+                    level=l,
+                    camera="leader",
+                    state="missing",
+                    nFiles=0,
+                    nReal=0,
+                    nNoData=0,
+                    nBroken=0,
+                    nMissing=1,
+                    newest=None,
+                    reason="",
+                )
+                for l in levels
+            ]
+        )
+
+    store.write("d", rows("20260101", ["level2track", "level3combinedRiming"]))
+    store.write("d", rows("20260102", ["level2track", "level3combinedRiming"]))
+    store.write("d", rows("20260101", ["level2track"]))
+    df = store.read("d")
+    assert set(df[df.day == "20260101"].level) == {"level2track"}
+    assert len(df[df.day == "20260102"]) == 2

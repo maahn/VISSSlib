@@ -171,6 +171,17 @@ tbody tr:hover td { background:color-mix(in srgb,var(--surface2) 55%,transparent
   transition:transform .08s; }
 .cal a.cell:hover { transform:scale(1.25); box-shadow:var(--shadow); }
 .cal .gap td { height:8px; }
+/* whole-deployment calendar: one row per day, newest first */
+.calwrap { max-height:78vh; overflow:auto; }
+.cal.all { border-collapse:separate; border-spacing:3px 2px; }
+.cal.all thead th { position:sticky; top:0; z-index:1; background:var(--surface); }
+.cal.all tr.day { cursor:pointer; }
+.cal.all tr.day td.c { width:20px; height:16px; border-radius:4px;
+  border:1px solid color-mix(in srgb,var(--line) 60%,transparent); }
+.cal.all tr.day:hover td.c { filter:brightness(1.12); }
+.cal.all tr.day:hover td.day a { text-decoration:underline; }
+.cal.all tr.mon td { padding:12px 0 4px; font-weight:700; font-size:13px; }
+.cal.all td.s-none { background:var(--surface2); }
 .strip { display:flex; gap:2px; margin:8px 0 10px; }
 .strip a { flex:1; height:22px; border-radius:3px; min-width:4px; }
 .strip a:hover { outline:2px solid var(--fg); outline-offset:1px; }
@@ -213,6 +224,13 @@ details summary { cursor:pointer; color:var(--accent); }
   border-color:color-mix(in srgb,var(--danger) 40%,var(--line)); color:var(--fg); }
 @media (max-width:640px) { main { padding:16px; } .top { padding:10px 16px; gap:10px; } }
 """
+# state colours of the whole-deployment calendar, from STATE_COLORS
+CSS += "".join(
+    f".cal.all td.s-{st} {{ background:{bg}; }}\n"
+    for st, (bg, _) in STATE_COLORS.items()
+    if st is not None
+)
+
 
 TABS = [
     ("/", "Overview"),

@@ -58,6 +58,7 @@ All keys are optional (defaults in :mod:`VISSSlib.ui.settings`)::
     localJobs: null             # processes per local worker
     localNice: 10
     umask: "002"               # jobs and cron lines: new files group-writable (quote it)
+    group: ag_maahn             # cron lines run tick and UI with sg: group of new files
     slurm:
       partition: pq2
       cpusPerTask: 1
@@ -80,13 +81,15 @@ Pages
 Overview
     One card per deployment: last status scan, problems in the last
     ``statusDays`` days, last complete day of level1detect and allDone,
-    running jobs. Live deployments come first, then ended ones (latest end
-    first). *Hide* moves a card to the collapsed list of hidden deployments
+    running jobs. Live deployments come first, then the others, each by
+    name. *Hide* moves a card to the collapsed list of hidden deployments
     at the bottom (kept in ``<stateDir>/overview.yaml``); hidden deployments
     stay reachable and the scheduler still handles them.
 Calendar
     Days × levels and cameras, one colour per state (see
-    :data:`VISSSlib.status.STATES`). A month at a time.
+    :data:`VISSSlib.status.STATES`). All days of the deployment on one page,
+    newest first, with a header row per month (``/d/<name>#mYYYYMM``); a
+    click on a row opens the day.
 Day
     Status per level and camera, file lists, reasons of broken files and the
     quicklooks of the day. Opening the page rescans that day.
@@ -130,7 +133,11 @@ Scheduled processing
 One cron line of the processing user runs ``python -m VISSSlib scheduler.tick
 --ui-settings ui.yaml`` every 10 minutes; a second one restarts the UI if it is
 not running. The Schedule tab shows both lines and can install or remove them
-(lines marked ``# VISSS-UI``; other crontab lines are kept). The schedule
+(lines marked ``# VISSS-UI``; other crontab lines are kept). With ``group``
+set, both run under ``sg <group>``, so the UI, its jobs, local workers and
+SLURM jobs create files with that group, also files that are written to a
+temporary directory and moved in (they keep their group, whatever the setgid
+bit of the target directory says). Reinstall the lines after changing it. The schedule
 itself lives in ``<stateDir>/schedule.yaml`` and is edited in the tab, so
 changing it never rewrites the crontab. Each tick:
 

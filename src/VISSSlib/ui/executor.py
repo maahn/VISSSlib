@@ -10,7 +10,6 @@ import shlex
 import signal
 import subprocess
 
-
 #: umask of jobs: new files are group-writable (shared data directories)
 DEFAULT_UMASK = "002"
 

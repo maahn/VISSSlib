@@ -784,11 +784,28 @@ def cronLines(uiSettings, everyMinutes=10):
     um = f"umask {uiSettings['umask']}; " if uiSettings.get("umask") else ""
     tickLog = shlex.quote(os.path.join(state, "cron_tick.log"))
     uiLog = shlex.quote(os.path.join(state, "ui.log"))
+    tick = (
+        f"{um}{py} -m VISSSlib scheduler.tick --ui-settings {ui} " f">> {tickLog} 2>&1"
+    )
+    start = f"{um}nohup {py} -m VISSSlib ui --ui-settings {ui} >> {uiLog} 2>&1 &"
+    group = uiSettings.get("group")
+    if group:
+        # primary group of the tick, the UI and everything they start
+        tick = f"sg {shlex.quote(group)} -c {shlex.quote(tick)}"
+        start = f"sg {shlex.quote(group)} -c {shlex.quote(start)}"
+    else:
+        start = f"({start})"
+    # cron runs the whole line with sh -c, so that shell's command line also
+    # holds "VISSSlib ui --ui-settings <file>" (in the pattern and in the
+    # start command); unanchored, pgrep finds the shell and the UI is never
+    # started. The UI's own command line starts with its python, the shell's
+    # with "sh".
+    pattern = shlex.quote(
+        f"^[^ ]*python[^ ]* -m VISSSlib ui --ui-settings {uiSettings['_file']}"
+    )
     return [
-        f"*/{everyMinutes} * * * * {um}{py} -m VISSSlib scheduler.tick "
-        f"--ui-settings {ui} >> {tickLog} 2>&1 {CRON_TAG} tick",
-        f"*/{everyMinutes} * * * * pgrep -f 'VISSSlib ui --ui-settings {uiSettings['_file']}' "
-        f">/dev/null || ({um}nohup {py} -m VISSSlib ui --ui-settings {ui} >> {uiLog} 2>&1 &) "
+        f"*/{everyMinutes} * * * * {tick} {CRON_TAG} tick",
+        f"*/{everyMinutes} * * * * pgrep -f {pattern} >/dev/null || {start} "
         f"{CRON_TAG} watchdog",
     ]
 

@@ -95,6 +95,41 @@ def test_pages(tmp_path, deployment):
     run(ui, check)
 
 
+def test_overviewOrder():
+    from addict import Dict
+
+    entries = [
+        ("old", Dict(end="2022-01-31")),
+        ("broken", None),
+        ("live_b", Dict(end="today")),
+        ("new", Dict(end="2025-05-01")),
+        ("live_a", Dict(end="today")),
+    ]
+    order = [n for n, _ in uiApp.overviewOrder(entries)]
+    assert order == ["live_a", "live_b", "new", "old", "broken"]
+
+
+def test_hideDeployment(tmp_path, deployment):
+    ui = _ui(tmp_path, deployment)
+
+    async def check(client, app):
+        text = await (await client.get("/")).text()
+        assert "action='/d/test_0.6/hide'" in text and "Hidden deployments" not in text
+        r = await client.post("/d/test_0.6/hide", allow_redirects=False)
+        assert r.status == 303 and uiApp.loadHidden(ui) == {"test_0.6"}
+        text = await (await client.get("/")).text()
+        assert "Hidden deployments (1)" in text
+        assert "action='/d/test_0.6/show'" in text
+        assert "No deployments found" not in text
+        # still reachable
+        assert (await client.get("/d/test_0.6?month=202601")).status == 200
+        await client.post("/d/test_0.6/show", allow_redirects=False)
+        assert uiApp.loadHidden(ui) == set()
+        assert (await client.post("/d/nope/hide")).status == 404
+
+    run(ui, check)
+
+
 def test_refreshJob(tmp_path, deployment):
     ui = _ui(tmp_path, deployment)
 

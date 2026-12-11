@@ -86,6 +86,55 @@ class Deployments:
         return self._cache[name][1]
 
 
+def hiddenFile(uiSettings):
+    """File with the deployments hidden on the overview."""
+    return os.path.join(uiSettings["stateDir"], "overview.yaml")
+
+
+def loadHidden(uiSettings):
+    """Names of the deployments hidden on the overview."""
+    import yaml
+
+    try:
+        with open(hiddenFile(uiSettings)) as f:
+            data = yaml.safe_load(f) or {}
+    except FileNotFoundError:
+        return set()
+    return set(str(n) for n in data.get("hidden", []) or [])
+
+
+def saveHidden(uiSettings, names):
+    import yaml
+
+    path = hiddenFile(uiSettings)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        yaml.safe_dump({"hidden": sorted(names)}, f)
+    os.replace(tmp, path)
+
+
+def overviewOrder(entries):
+    """
+    Order of the overview: live deployments first (by name), then ended
+    ones, latest end first, then those whose settings cannot be read.
+
+    Parameters
+    ----------
+    entries : list of (name, config or None)
+    """
+
+    def key(e):
+        name, config = e
+        if config is None:
+            return (2, 0, name)
+        if str(config.end) == "today":
+            return (0, 0, name)
+        end = _toDate(config.end)
+        return (1, -end.toordinal() if end else 0, name)
+
+    return sorted(entries, key=key)
+
+
 def recentRange(config, nDays):
     """Last ``nDays`` days of a deployment (ending today if it is live)."""
     end = datetime.date.today() if str(config.end) == "today" else _toDate(config.end)
@@ -157,15 +206,31 @@ async def overview(request):
     deps = request.app[DEPLOYMENTS]
     store = request.app[STORE]
     scanned = store.deployments().set_index("deployment")
-    cards = []
+    hidden = loadHidden(ui)
+    entries, errors = [], {}
     for name in deps.paths():
-        qn = quote(name)
         try:
-            config = deps.config(name)
+            entries.append((name, deps.config(name)))
         except Exception as e:  # noqa: BLE001 - show broken configs
+            entries.append((name, None))
+            errors[name] = e
+    entries = overviewOrder(entries)
+    hiddenNames = [n for n, _ in entries if n in hidden]
+    cards = []
+    for name, config in entries:
+        if name in hidden:
+            continue
+        qn = quote(name)
+        hideBtn = (
+            f"<form class='inline' method='post' action='/d/{qn}/hide'>"
+            f"<button class='small' title='Do not show on the overview'>"
+            f"Hide</button></form>"
+        )
+        if config is None:
             cards.append(
                 f"<div class='card'><div class='card-title'>{esc(name)}</div>"
-                f"<p class='err'>cannot read settings: {esc(e)}</p></div>"
+                f"<p class='err'>cannot read settings: {esc(errors[name])}</p>"
+                f"<div class='row'>{hideBtn}</div></div>"
             )
             continue
         live = str(config.end) == "today"
@@ -235,9 +300,10 @@ async def overview(request):
             f"<a class='btn small' href='/d/{qn}/align'>Camera alignment</a>"
             f"<form class='inline' method='post' action='/d/{qn}/refresh'>"
             f"<input type='hidden' name='case' value='{case}'>"
-            f"<button class='small'>Refresh status</button></form></div></div>"
+            f"<button class='small'>Refresh status</button></form>"
+            f"<span class='spacer' style='flex:1'></span>{hideBtn}</div></div>"
         )
-    if not cards:
+    if not cards and not hiddenNames:
         cards.append(
             "<div class='panel'>No deployments found. Set <code>configs</code> in "
             "the UI settings or start with <code>--config settings.yaml</code>."
@@ -248,8 +314,41 @@ async def overview(request):
         f"<p class='muted'>Status of the last {ui['statusDays']} days per "
         "deployment; each bar is one day (worst state of all levels).</p>"
         f"{legend()}<div class='cards'>{''.join(cards)}</div>"
+        f"{_hiddenList(hiddenNames)}"
     )
     return page(request, "Overview", body)
+
+
+def _hiddenList(names):
+    """Collapsed list of hidden deployments with a Show button each."""
+    if not names:
+        return ""
+    rows = "".join(
+        f"<li class='row' style='gap:8px;margin:4px 0'>"
+        f"<a href='/d/{quote(n)}'>{esc(n)}</a>"
+        f"<form class='inline' method='post' action='/d/{quote(n)}/show'>"
+        f"<button class='small'>Show</button></form></li>"
+        for n in names
+    )
+    return (
+        f"<details class='panel' style='margin-top:18px'><summary>"
+        f"Hidden deployments ({len(names)})</summary>"
+        f"<ul style='list-style:none;padding:0'>{rows}</ul></details>"
+    )
+
+
+async def setHidden(request):
+    """Hide or show a deployment on the overview (/d/{dep}/hide|show)."""
+    name = request.match_info["dep"]
+    request.app[DEPLOYMENTS].path(name)  # 404 for unknown names
+    ui = request.app[UI]
+    hidden = loadHidden(ui)
+    if request.path.endswith("/hide"):
+        hidden.add(name)
+    else:
+        hidden.discard(name)
+    saveHidden(ui, hidden)
+    raise web.HTTPSeeOther("/")
 
 
 def _monthRange(month, config):
@@ -696,6 +795,8 @@ def createApp(uiSettings, extraConfigs=None):
             web.get("/", overview),
             web.get("/d/{dep}", calendarView),
             web.post("/d/{dep}/refresh", refresh),
+            web.post("/d/{dep}/hide", setHidden),
+            web.post("/d/{dep}/show", setHidden),
             web.get("/d/{dep}/day/{day}", dayView),
             web.get("/d/{dep}/config", configView),
             web.get("/d/{dep}/ql/{day}/{level}/{camera}", quicklook),

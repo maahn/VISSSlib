@@ -80,7 +80,10 @@ Pages
 Overview
     One card per deployment: last status scan, problems in the last
     ``statusDays`` days, last complete day of level1detect and allDone,
-    running jobs.
+    running jobs. Live deployments come first, then ended ones (latest end
+    first). *Hide* moves a card to the collapsed list of hidden deployments
+    at the bottom (kept in ``<stateDir>/overview.yaml``); hidden deployments
+    stay reachable and the scheduler still handles them.
 Calendar
     Days × levels and cameras, one colour per state (see
     :data:`VISSSlib.status.STATES`). A month at a time.

@@ -6,6 +6,7 @@ import warnings
 from copy import deepcopy
 
 import numpy as np
+import pandas as pd
 import xarray as xr
 
 # import av
@@ -3458,6 +3459,68 @@ def matchParticles(*args, **kwargs):
     return _matchParticlesImpl(**p)
 
 
+def _retryRotationAllSizes(
+    fname1L: str,
+    config,
+    rotate: pd.Series,
+    rotate_err: pd.Series,
+    **matchKwargs,
+) -> tuple[pd.Series | None, pd.Series | None]:
+    """
+    Retry the current rotation using particles of all sizes.
+
+    The rotation retrieval only uses particles larger than `minDMax4rot`. When
+    nearly all particles are small, too few pairs remain although the current
+    rotation is still right, and a from-scratch fit on the few large ones can
+    converge to a wrong solution.
+
+    Parameters
+    ----------
+    fname1L : str
+        Leader level1detect file.
+    config : object
+        Configuration settings.
+    rotate : pandas.Series
+        Current rotation.
+    rotate_err : pandas.Series
+        Its uncertainty.
+    **matchKwargs
+        Passed on to :func:`matchParticles`.
+
+    Returns
+    -------
+    tuple
+        (rotation, uncertainty), or (None, None) if the median matchScore
+        stays below `config.quality.minMatchScore`.
+    """
+    try:
+        _, matched, rot, rot_err, *_ = matchParticles(
+            fname1L,
+            config,
+            rotate=rotate,
+            rotate_err=rotate_err,
+            minDMax4rot=0,
+            rotationOnly=True,
+            singleParticleFramesOnly=True,
+            doRot=True,
+            **matchKwargs,
+        )
+    except (RuntimeError, AssertionError) as e:
+        log.warning(f"retry with all particle sizes failed for {fname1L}: {e}")
+        return None, None
+    if (rot is None) or (matched is None) or (len(matched.pair_id) == 0):
+        return None, None
+    score = float(matched.matchScore.median())
+    # written like this so that a nan score is rejected, too
+    if not score >= config.quality.minMatchScore:
+        return None, None
+    log.warning(
+        f"rotation retrieved with all particle sizes for {fname1L}, "
+        f"median matchScore {score:.2e}"
+    )
+    return pd.Series(dict(rot)), pd.Series(dict(rot_err))
+
+
 @tools.loopify
 def createMetaRotation(
     case,
@@ -3821,9 +3884,11 @@ def createMetaRotation(
             recentAccepted = []
         recentAccepted.append(rotate_default)
 
-    def tryFixFromScratch(ffl1, reason):
+    def tryFixFromScratch(fname1L, ffl1, reason):
         """
-        Last-resort recovery for a single file's rotation estimate: refit
+        Last-resort recovery for a single file's rotation estimate: first
+        retry the current rotation with all particle sizes (see
+        _retryRotationAllSizes), and only if that does not match, refit
         from scratch (blur>100, large-particle-only, wide-open prior --
         see manualRotationEstimate) instead of trusting the possibly-wrong
         carried-forward default. Used both when matchParticles raises and
@@ -3854,6 +3919,23 @@ def createMetaRotation(
                 "until something succeeds again"
             )
             return None, None
+        if minDMax4rot > 0:
+            rot, rot_err = _retryRotationAllSizes(
+                fname1L,
+                config,
+                rotate_default,
+                rotate_err_default,
+                y_cov_diag=y_cov_diag,
+                chunkSize=chunkSize,
+                maxDiffMs=maxDiffMs,
+                nPoints=nPoints,
+                sigma=sigma,
+                nSamples4rot=nSamples4rot,
+                minSamples4rot=minSamples4rot,
+                testing=testing,
+            )
+            if rot is not None:
+                return rot, rot_err
         log.warning(f"{reason} for {ffl1.case}, trying to fix it from scratch")
         try:
             fixed = manualRotationEstimate(
@@ -3966,7 +4048,9 @@ def createMetaRotation(
                 )
                 log.error(str(e))
                 ## as a last resort, try to fix it from scratch:
-                rot, rot_err = tryFixFromScratch(ffl1, "matchParticles FAILED")
+                rot, rot_err = tryFixFromScratch(
+                    fname1L, ffl1, "matchParticles FAILED"
+                )
                 if rot is None:
                     continue
                 nL = nF = nM = None
@@ -4039,7 +4123,7 @@ def createMetaRotation(
             # file at all) even though there were enough particles to work
             # with -- worth a from-scratch attempt before giving up
             fixedRot, fixedRotErr = tryFixFromScratch(
-                ffl1, "rotation not updated despite enough particles"
+                fname1L, ffl1, "rotation not updated despite enough particles"
             )
             if (fixedRot is not None) and ("rejectRotationJumps" in config.dataFixes):
                 # a from-scratch fit has no prior and diverges in dense

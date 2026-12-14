@@ -1,8 +1,11 @@
 import inspect
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
+import pandas as pd
 import pytest
+import xarray as xr
 from VISSSlib import matching as matching_module
 from VISSSlib.matching import *
 
@@ -189,6 +192,44 @@ class TestRobustRotationSeed(object):
     def testNoConsistentSolution(self):
         leader, follower, config = self._synthetic(1, 1, 0, nTrue=0, nWrong=300)
         assert robustRotationSeed(leader, follower, config) is None
+
+
+class TestRetryRotationAllSizes(object):
+    config = SimpleNamespace(quality=SimpleNamespace(minMatchScore=1e-3))
+    rotate = pd.Series(dict(camera_phi=3.5, camera_theta=0.25, camera_Ofz=-186.7))
+
+    def _retry(self, monkeypatch, score, found=True):
+        calls = []
+
+        def fakeMatchParticles(fname1L, config, **kwargs):
+            calls.append(kwargs)
+            matched = xr.Dataset(
+                {"matchScore": ("pair_id", np.full(5, score))},
+                coords={"pair_id": np.arange(5)},
+            )
+            rot = dict(self.rotate) if found else None
+            return "fname", matched, rot, rot, 10, 10, 5, {}
+
+        monkeypatch.setattr(matching_module, "matchParticles", fakeMatchParticles)
+        result = matching_module._retryRotationAllSizes(
+            "leader.nc", self.config, self.rotate, self.rotate
+        )
+        return result, calls
+
+    def testAcceptsGoodMatch(self, monkeypatch):
+        (rot, rot_err), calls = self._retry(monkeypatch, 2.5e-2)
+        assert rot.camera_Ofz == self.rotate.camera_Ofz
+        assert rot_err is not None
+        assert calls[0]["minDMax4rot"] == 0
+
+    @pytest.mark.parametrize("score", [1e-8, np.nan])
+    def testRejectsBadMatch(self, monkeypatch, score):
+        result, _ = self._retry(monkeypatch, score)
+        assert result == (None, None)
+
+    def testNoRotationFound(self, monkeypatch):
+        result, _ = self._retry(monkeypatch, 2.5e-2, found=False)
+        assert result == (None, None)
 
 
 class TestMatch(object):

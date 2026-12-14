@@ -596,3 +596,48 @@ def test_schedulerLogRotation(tmp_path):
     scheduler.appendLog(ui, [f"line {i}" for i in range(5000)], maxBytes=10**9)
     tail = scheduler.tailLog(ui, nBytes=100)
     assert tail.endswith("line 4999\n") and tail.startswith("line ")
+
+
+def test_shareQueue(tmp_path, deployment):
+    from VISSSlib.ui import process
+
+    def job(name, case, id="j1"):
+        argv = ["py", "-m", "VISSSlib", "reprocess", "s.yaml", case, "--levels", "x"]
+        return dict(id=id, name=f"reprocess {name} {case}", deployment=name, argv=argv)
+
+    assert process._jobDays(job("a", "20260101-20260110")) == ("20260101", "20260110")
+    assert process._jobDays(job("a", "20260105")) == ("20260105", "20260105")
+    assert process._jobDays(dict(argv=["x"])) is None
+    running = [job("test_0.6", "20251201-20251231"), job("other", "20260110")]
+    sc = process._sharingConflicts
+    assert sc(running, "test_0.6", "20260101", "20260112") == []
+    assert sc(running, "test_0.6", "20251231", "20260105") == running[:1]
+    assert sc(running, "other2", "20250101", "20270101") == []
+    assert sc([dict(deployment="test_0.6", argv=[])], "test_0.6", "1", "2") != []
+
+    ui = _ui(tmp_path, deployment)
+    busy = [job("test_0.6", "20260110", id="busyjob")]
+
+    async def check(client, app):
+        text = await (await client.get("/d/test_0.6/reprocess")).text()
+        assert "name='shareQueue'" not in text
+        with mock.patch.object(process, "_activeOnQueue", return_value=busy):
+            text = await (await client.get("/d/test_0.6/reprocess")).text()
+            assert "already using the queue" in text and "name='shareQueue'" in text
+            form = {"start": "20260109", "end": "20260110", "levels": "level2detect"}
+            r = await client.post(
+                "/d/test_0.6/reprocess", data=form, allow_redirects=False
+            )
+            assert r.status == 303 and r.headers["Location"] == "/jobs/busyjob"
+            form["shareQueue"] = "on"
+            r = await client.post(
+                "/d/test_0.6/reprocess", data=form, allow_redirects=False
+            )
+            assert r.status == 200 and "Cannot share the queue" in await r.text()
+            form.update(start="20260111", end="20260112", dryRun="on")
+            r = await client.post(
+                "/d/test_0.6/reprocess", data=form, allow_redirects=False
+            )
+            assert r.status == 303 and r.headers["Location"] != "/jobs/busyjob"
+
+    run(ui, check)

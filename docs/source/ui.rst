@@ -119,7 +119,9 @@ Reprocess
     (local processes or SLURM jobs named ``visss-worker-<queue>``), waits
     until the queue is drained, goes to the next level and finally sweeps
     once more over all levels. metaRotation is run by the job itself, day
-    after day. One reprocess job per queue at a time. The day view links
+    after day. One reprocess job per queue at a time, unless *Share the
+    queue* is ticked: then both jobs wait until the queue is empty, which is
+    refused for overlapping days of the same deployment. The day view links
     every level to this form with the level and all its children selected,
     and has a button to redraw the quicklooks of the day.
 Queues

@@ -30,6 +30,39 @@ def _activeOnQueue(request, queue):
     ]
 
 
+def _jobDays(job):
+    """First and last day (``YYYYMMDD``) of a reprocess job, None if unknown."""
+    argv = job.get("argv") or []
+    try:
+        case = argv[argv.index("reprocess") + 2]
+    except (ValueError, IndexError):
+        return None
+    m = re.fullmatch(r"([0-9]{8})(?:-([0-9]{8}))?", case)
+    if not m:
+        return None
+    return m.group(1), m.group(2) or m.group(1)
+
+
+def _sharingConflicts(busy, name, start, end):
+    """
+    Running jobs a new job of deployment ``name`` must not share a queue with.
+
+    Jobs of other deployments or of other days of the same deployment can
+    share a queue: each waits until the queue is empty, including the other
+    job's tasks. Overlapping days of the same deployment cannot: one job
+    could rebuild a parent level while the other builds its children from it.
+    Jobs whose days are unknown count as overlapping.
+    """
+    out = []
+    for j in busy:
+        if j.get("deployment") != name:
+            continue
+        days = _jobDays(j)
+        if days is None or (days[0] <= end and start <= days[1]):
+            out.append(j)
+    return out
+
+
 def reprocessArgv(
     ui, settings, case, levels, queue, force, withParents, dryRun, retryBroken=False
 ):
@@ -102,7 +135,7 @@ async def reprocessForm(request):
     busyHtml = "".join(
         f"<div class='notice err'>A reprocess job is already using the queue: "
         f"<a href='/jobs/{j['id']}'>{_esc(j['name'])}</a>. Wait until it is "
-        f"done.</div>"
+        f"done, or share the queue (see Options).</div>"
         for j in busy
     )
     where = (
@@ -148,6 +181,17 @@ async def reprocessForm(request):
         + switch("withParents", "Also missing parent levels")
         + "<br>"
         + switch("dryRun", "Dry run: only count the commands")
+        + (
+            "<br>"
+            + switch(
+                "shareQueue",
+                "Share the queue with the running job: both wait until the "
+                "queue is empty, so each takes longer. Not for days of this "
+                "deployment that the running job covers",
+            )
+            if busy
+            else ""
+        )
         + "</div></div>"
         "<div class='row'><button class='primary'>Start</button>"
         f"<span class='muted'>Queue <code>{_esc(queue)}</code>, {ui['workers']} "
@@ -187,8 +231,26 @@ async def reprocessSubmit(request):
         raise web.HTTPBadRequest(text="no level selected")
     queue = _queue(request)
     busy = _activeOnQueue(request, queue)
-    if busy:
+    if busy and not data.get("shareQueue"):
         raise web.HTTPSeeOther(f"/jobs/{busy[0]['id']}")
+    conflicts = _sharingConflicts(busy, name, start, end)
+    if conflicts:
+        links = ", ".join(
+            f"<a href='/jobs/{j['id']}'>{_esc(j['name'])}</a>" for j in conflicts
+        )
+        return uiApp.page(
+            request,
+            f"{name} reprocess",
+            uiApp.crumbs(
+                ("Overview", "/"),
+                (name, f"/d/{quote(name)}"),
+                ("Reprocess", f"/d/{quote(name)}/reprocess"),
+            )
+            + "<h1>Reprocess</h1>"
+            + f"<div class='notice err'>Cannot share the queue: {links} "
+            f"covers some of the days {case} of {_esc(name)}. Wait until it "
+            "is done, or choose other days.</div>",
+        )
     argv = reprocessArgv(
         ui,
         deps.path(name),

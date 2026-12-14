@@ -112,8 +112,9 @@ Camera alignment
     starts the next round; earlier checks stay listed. See
     :doc:`commissioning`.
 Reprocess
-    Days, levels (processed one after the other) and whether existing files
-    are redone. The job runs ``python -m VISSSlib reprocess`` on the UI
+    Days (by default the whole deployment, ``start`` to ``end`` or today
+    from the YAML), levels (processed one after the other) and whether
+    existing files are redone. The job runs ``python -m VISSSlib reprocess`` on the UI
     computer: it queues the commands, keeps ``workers`` workers running
     (local processes or SLURM jobs named ``visss-worker-<queue>``), waits
     until the queue is drained, goes to the next level and finally sweeps

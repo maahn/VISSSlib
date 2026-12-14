@@ -78,8 +78,14 @@ async def reprocessForm(request):
     config = deps.config(name)
     ui = request.app[uiApp.UI]
     q = request.query
-    start = q.get("start", "")
-    end = q.get("end", start)
+    if q.get("start"):
+        start = q["start"]
+        end = q.get("end", start)
+    else:
+        # whole deployment by default: start and end (or today) from the YAML
+        first, last = uiApp._deploymentDays(config)
+        start = f"{first:%Y%m%d}" if first else ""
+        end = f"{last:%Y%m%d}" if last else start
     selected = set(q.get("levels", "").split(",")) - {""}
     preset = {k for k in ["withChildren", "retryBroken"] if q.get(k)}
     levels = status.statusLevels(config)

@@ -332,6 +332,12 @@ def test_reprocessFromUI(tmp_path, deployment):
         text = await r.text()
         assert "value='level2track' checked" in text
         assert "name='withChildren'>" in text
+        assert "name='start' value='20260110'" in text
+        assert "name='end' value='20260110'" in text
+        # without dates the form covers the whole deployment (YAML start/end)
+        text = await (await client.get("/d/test_0.6/reprocess")).text()
+        assert "name='start' value='20251120'" in text
+        assert "name='end' value='20260112'" in text
         r = await client.get(
             "/d/test_0.6/reprocess?start=20260110&levels=level2track"
             "&withChildren=1&retryBroken=1"

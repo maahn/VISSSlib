@@ -86,6 +86,12 @@ def test_pages(tmp_path, deployment):
         r = await client.get("/d/test_0.6/day/20260110")
         text = await r.text()
         assert r.status == 200 and "level1detect_V1.2" in text
+        assert "Raw data (level0)" in text and "frames/h" in text
+        # quicklooks are grouped by product, not by camera
+        qls = text[text.index("<h2>Quicklooks</h2>") :]
+        levels = [lv for lv in ["level0", "level1detect", "level2detect"]]
+        pos = [qls.find(f"<h3>{lv}</h3>") for lv in levels if f"<h3>{lv}</h3>" in qls]
+        assert pos == sorted(pos)
         r = await client.get("/d/test_0.6/config")
         text = await r.text()
         assert r.status == 200 and "leader_S1145792" in text and "valid" in text

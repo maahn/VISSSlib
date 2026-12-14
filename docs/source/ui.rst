@@ -91,8 +91,12 @@ Calendar
     newest first, with a header row per month (``/d/<name>#mYYYYMM``); a
     click on a row opens the day.
 Day
-    Status per level and camera, file lists, reasons of broken files and the
-    quicklooks of the day. Opening the page rescans that day.
+    What each camera recorded (level0, :func:`VISSSlib.status.level0Summary`):
+    files, video size, recorded frames, gaps, restarts and an assessment,
+    e.g. that a camera wrote only its keep-alive frames (one every 10 s), so
+    level1detect rightly has no data. Then status per level and camera,
+    file lists, reasons of broken files and the quicklooks of the day,
+    grouped by product. Opening the page rescans that day.
 Settings
     The YAML file, its validation with :func:`VISSSlib.tools.readSettings`,
     and the known issues. Both files can be edited: *Check* validates the new

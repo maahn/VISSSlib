@@ -31,7 +31,7 @@ JOB_STATE_BADGES = {
     "running": "waiting",
     "queued": "noinput",
     "lost": "missing",
-    "cancelled": "nodata",
+    "cancelled": "noinput",
 }
 
 
@@ -482,7 +482,62 @@ def _dayData(config, day, store, name):
                 continue
             if os.path.isfile(path):
                 quicklooks.append((level, camera, path))
-    return rows, fileLists, quicklooks
+    # by product (in processing order), then camera
+    order = files.quicklookLevelsSep + files.quicklookLevelsComb
+    quicklooks.sort(
+        key=lambda q: (order.index(q[0]) if q[0] in order else len(order), q[1])
+    )
+    return rows, fileLists, quicklooks, status.level0Summary(config, day)
+
+
+def _fmtBytes(n):
+    for unit in ["B", "kB", "MB", "GB"]:
+        if n < 1000 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1000
+
+
+def level0Table(l0, snapshots=()):
+    """
+    Table of what each camera recorded (level0) on a day.
+
+    ``l0`` is the result of :func:`status.level0Summary`, ``snapshots`` the
+    cameras that have a level0 quicklook on the page.
+    """
+    trs = []
+    for r in l0:
+        frames = "&ndash;" if r["nFrames"] is None else f"{r['nFrames']:,}"
+        perHour = (
+            "&ndash;" if r["framesPerHour"] is None else f"{r['framesPerHour']:,.0f}"
+        )
+        events = r["events"]
+        ev = esc(", ".join(events[:6]))
+        if len(events) > 6:
+            ev += f" ... ({len(events)})"
+        snap = ""
+        if r["camera"] in snapshots:
+            snap = (
+                f"<a class='btn small' href='#ql-level0-{r['camera']}' "
+                f"title='snapshot of each hour'>Snapshots</a>"
+            )
+        trs.append(
+            f"<tr><td>{esc(r['camera'])}</td>"
+            f"<td>{r['nTxt']} / {r['nVideo']} / {r['nJpg']}</td>"
+            f"<td>{_fmtBytes(r['videoBytes'])}</td><td>{frames}</td>"
+            f"<td>{perHour}</td><td>{esc(', '.join(r['gaps'])) or '&ndash;'}</td>"
+            f"<td>{ev or '&ndash;'}</td><td>{esc(r['hint'])}</td>"
+            f"<td>{snap}</td></tr>"
+        )
+    return (
+        "<h2>Raw data (level0)</h2><div class='table'><table><tr>"
+        "<th>camera</th><th title='txt / video / jpg'>files</th>"
+        "<th>video size</th><th>frames</th><th>frames/h</th>"
+        "<th title='periods without files'>gaps</th>"
+        "<th title='acquisition events from metaEvents'>events</th>"
+        f"<th>assessment</th><th></th></tr>{''.join(trs)}</table></div>"
+        "<p class='muted'>Without particles the cameras record only a "
+        "keep-alive frame every 10 s (360 frames/h).</p>"
+    )
 
 
 async def dayView(request):
@@ -491,15 +546,19 @@ async def dayView(request):
     if not DAY_RE.match(day):
         raise web.HTTPNotFound()
     config = request.app[DEPLOYMENTS].config(name)
-    rows, fileLists, quicklooks = await asyncio.get_running_loop().run_in_executor(
+    rows, fileLists, quicklooks, l0 = await asyncio.get_running_loop().run_in_executor(
         None, _dayData, config, day, request.app[STORE], name
     )
     from . import process
 
     qlButton = process.dayButtons(name, day, config)
     qn = quote(name)
+    l0Hints = {r["camera"]: r["hint"] for r in l0 if r["hint"]}
     trs = []
     for r in rows:
+        reason = esc(r["reason"])
+        if r["level"] == "level1detect" and r["camera"] in l0Hints:
+            reason += f"<div class='muted'>raw data: {esc(l0Hints[r['camera']])}</div>"
         broken = r["state"] == "broken"
         only = process.reprocessLink(name, day, r["level"], retryBroken=broken)
         withKids = process.reprocessLink(name, day, r["level"], True, broken)
@@ -516,7 +575,7 @@ async def dayView(request):
             f"<td>{badge(r['state'])}</td><td>{r['nReal']}</td>"
             f"<td>{r['nNoData']}</td><td>{r['nBroken']}</td>"
             f"<td>{r['nMissing']}</td><td class='muted'>{fmtTime(r['newest'])}</td>"
-            f"<td>{esc(r['reason'])}{details}</td>"
+            f"<td>{reason}{details}</td>"
             f"<td style='white-space:nowrap'>"
             f"<a class='btn small' href='{esc(only)}' "
             f"title='reprocess only this level'>Reprocess</a> "
@@ -524,21 +583,27 @@ async def dayView(request):
             f"title='reprocess this level and all levels that depend on it, "
             f"one after the other'>+ children</a></td></tr>"
         )
-    qls = []
+    groups = {}  # level -> cards, in the (product) order of quicklooks
     for level, camera, path in quicklooks:
         url = f"/d/{qn}/ql/{day}/{quote(level)}/{camera}"
+        title = (
+            f"<div class='card-title' id='ql-{esc(level)}-{camera}'>{esc(level)} "
+            f"<span class='muted'>{camera}</span></div>"
+        )
         if path.endswith(".html"):
-            qls.append(
-                f"<div class='card'><div class='card-title'>{esc(level)} "
-                f"<span class='muted'>{camera}</span></div>"
-                f"<a class='btn small' href='{url}'>Open animation</a></div>"
-            )
+            card = f"{title}<a class='btn small' href='{url}'>Open animation</a>"
         else:
-            qls.append(
-                f"<div class='card'><div class='card-title'>{esc(level)} "
-                f"<span class='muted'>{camera}</span></div>"
-                f"<a href='{url}'><img class='ql' loading='lazy' src='{url}'></a></div>"
+            card = (
+                f"{title}<a href='{url}'>"
+                f"<img class='ql' loading='lazy' src='{url}'></a>"
             )
+        groups.setdefault(level, []).append(f"<div class='card'>{card}</div>")
+    qls = "".join(
+        f"<h3>{esc(level)}</h3><div class='cards' style='grid-template-columns:"
+        f"repeat(auto-fill,minmax(420px,1fr))'>{''.join(cards)}</div>"
+        for level, cards in groups.items()
+    )
+    l0Snapshots = {c for lv, c, _ in quicklooks if lv == "level0"}
     d = datetime.datetime.strptime(day, "%Y%m%d")
     prev = (d - datetime.timedelta(days=1)).strftime("%Y%m%d")
     nxt = (d + datetime.timedelta(days=1)).strftime("%Y%m%d")
@@ -552,16 +617,13 @@ async def dayView(request):
         f"<div class='row' style='margin-bottom:14px'>"
         f"<a class='btn small' href='{prev}'>&larr; {prev}</a>"
         f"<a class='btn small' href='{nxt}'>{nxt} &rarr;</a>{qlButton}</div>"
+        + level0Table(l0, l0Snapshots)
+        + "<h2>Products</h2>"
         f"<div class='table'><table><tr><th>level</th><th>camera</th>"
         f"<th>state</th><th>files</th><th>nodata</th><th>broken</th>"
         f"<th>missing</th><th>newest</th><th>details</th><th></th></tr>"
         f"{''.join(trs)}</table></div><h2>Quicklooks</h2>"
-        + (
-            f"<div class='cards' style='grid-template-columns:repeat(auto-fill,"
-            f"minmax(420px,1fr))'>{''.join(qls)}</div>"
-            if qls
-            else "<p class='muted'>No quicklooks for this day.</p>"
-        )
+        + (qls if qls else "<p class='muted'>No quicklooks for this day.</p>")
     )
     return page(request, f"{name} {day}", body)
 

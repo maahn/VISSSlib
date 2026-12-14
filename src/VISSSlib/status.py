@@ -14,6 +14,7 @@ import re
 import shutil
 import sqlite3
 import tempfile
+from typing import Any
 
 import numpy as np
 from loguru import logger as log
@@ -24,7 +25,7 @@ from . import files, tools
 STATES = [
     "complete",  # all files there and up to date
     "noinput",  # no input data for this day (e.g. instrument off)
-    "nodata",  # processed, but no data (only .nodata sentinels)
+    "nodata",  # processed, but no data (only .nodata sentinels), e.g. no snow
     "waiting",  # last days of a live deployment, data may still arrive
     "accepted",  # problem listed in knownIssues or as bad period
     "outdated",  # files there, but older than parents or parents incomplete
@@ -440,6 +441,149 @@ def _productRow(dp, day, level, camera, waiting, knownIssues):
         newest=newest,
         reason=reason,
     )
+
+
+#: at most this many frames per hour are keep-alive frames only: the
+#: acquisition writes one frame every 10 s (360 per hour) even when nothing
+#: triggers recording
+KEEPALIVE_FRAMES_PER_HOUR = 400
+
+_L0_TIME_RE = re.compile(r"_(\d{8}-\d{6})(?:_\d+)?\.[a-z]+$")
+
+
+def _countFrames(paths: list[str]) -> int:
+    """Number of frames in metaFrames files, read from the file headers."""
+    import netCDF4
+
+    n = 0
+    for path in paths:
+        with netCDF4.Dataset(path) as nc:
+            n += len(nc.dimensions["capture_time"])
+    return n
+
+
+def _l0Gaps(
+    starts: list[datetime.datetime], day: str, interval: float, dayIsOver: bool
+) -> list[str]:
+    """Periods of a day without level0 files, as ``HH:MM-HH:MM``."""
+    dayStart = datetime.datetime.strptime(day, "%Y%m%d")
+    step = datetime.timedelta(seconds=interval)
+    edges = [dayStart - step] + sorted(starts)
+    if dayIsOver:
+        edges.append(dayStart + datetime.timedelta(days=1))
+    gaps = []
+    for a, b in zip(edges[:-1], edges[1:]):
+        if b - a > 1.5 * step:
+            end = "24:00" if b.date() > dayStart.date() else f"{b:%H:%M}"
+            gaps.append(f"{max(a + step, dayStart):%H:%M}-{end}")
+    return gaps
+
+
+def _l0Events(paths: list[str]) -> list[str]:
+    """Events of the metaEvents file other than a new file, as ``HH:MM event``."""
+    import xarray as xr
+
+    out = []
+    for path in paths:
+        with xr.open_dataset(path) as ds:
+            if "event" not in ds:
+                continue
+            for t, e in zip(ds.file_starttime.values, ds.event.values):
+                e = str(e)
+                if e != "newfile":
+                    out.append(f"{np.datetime64(t, 'm').item():%H:%M} {e}")
+    return out
+
+
+def level0Summary(config: Any, day: str) -> list[dict[str, Any]]:
+    """
+    What the cameras recorded on one day, to tell why products have no data.
+
+    Per camera: the number of level0 files (txt, video, jpg), the video
+    volume, the number of recorded frames (from the metaFrames file headers),
+    periods without files, acquisition events (e.g. restarts, from
+    metaEvents) and a short assessment. A camera that writes only its
+    keep-alive frames (one every 10 s) triggered on nothing, so level1detect
+    rightly has no data: no precipitation, or the detection threshold was
+    not reached.
+
+    Parameters
+    ----------
+    config : dict or str
+        VISSS settings.
+    day : str
+        ``YYYYMMDD``.
+
+    Returns
+    -------
+    list of dict
+        One dict per camera with ``camera``, ``nTxt``, ``nVideo``, ``nJpg``,
+        ``videoBytes``, ``nFrames`` (None without metaFrames),
+        ``framesPerHour`` (None without metaFrames), ``gaps``, ``events``
+        and ``hint``.
+    """
+    config = tools.readSettings(config)
+    interval = float(config.newFileInt)
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    dayIsOver = datetime.datetime.strptime(day, "%Y%m%d").date() < today
+    out = []
+    for camera in ["leader", "follower"]:
+        ff = files.FindFiles(day, camera, config)
+        txt = ff.listFiles("level0txt")
+        videos = ff.listFiles("level0")
+        jpgs = ff.listFiles("level0jpg")
+        videoBytes = sum(os.path.getsize(f) for f in videos)
+        starts = []
+        for f in txt:
+            m = _L0_TIME_RE.search(f)
+            if m:
+                starts.append(datetime.datetime.strptime(m.group(1), "%Y%m%d-%H%M%S"))
+        metaFrames = ff.listFiles("metaFrames")
+        nFrames = framesPerHour = None
+        try:
+            if metaFrames:
+                nFrames = _countFrames(metaFrames)
+                framesPerHour = nFrames / (len(metaFrames) * interval / 3600)
+        except Exception as e:  # noqa: BLE001 - show what we have
+            log.warning(f"cannot read metaFrames of {camera} {day}: {e}")
+        try:
+            events = _l0Events(ff.listFiles("metaEvents"))
+        except Exception as e:  # noqa: BLE001
+            log.warning(f"cannot read metaEvents of {camera} {day}: {e}")
+            events = []
+
+        hints = []
+        if not txt:
+            hints.append("no level0 files: camera off or data not transferred yet")
+        else:
+            if len(videos) < len(txt):
+                hints.append(f"{len(txt) - len(videos)} video file(s) missing")
+            if nFrames is None:
+                hints.append("no metaFrames yet, cannot count frames")
+            elif framesPerHour is not None and (
+                framesPerHour <= KEEPALIVE_FRAMES_PER_HOUR
+            ):
+                hints.append(
+                    "only keep-alive frames (one every 10 s): (almost) nothing "
+                    "triggered recording, so there are no particles to detect. "
+                    "No precipitation, "
+                    "or check the snapshots for a blocked or dark window"
+                )
+        out.append(
+            dict(
+                camera=camera,
+                nTxt=len(txt),
+                nVideo=len(videos),
+                nJpg=len(jpgs),
+                videoBytes=videoBytes,
+                nFrames=nFrames,
+                framesPerHour=framesPerHour,
+                gaps=_l0Gaps(starts, day, interval, dayIsOver) if txt else [],
+                events=events,
+                hint="; ".join(hints),
+            )
+        )
+    return out
 
 
 def days(config, case):

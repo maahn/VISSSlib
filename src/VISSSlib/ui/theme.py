@@ -6,7 +6,7 @@ import html
 STATE_COLORS = {
     "complete": ("#22a06b", "#fff"),
     "noinput": ("#c9d1dc", "#29313d"),
-    "nodata": ("#8fa3b8", "#10161d"),
+    "nodata": ("#a7e3c4", "#0f3d27"),  # pale green: done, nothing to measure
     "waiting": ("#4c9aff", "#fff"),
     "accepted": ("#9f7aea", "#fff"),
     "outdated": ("#f2c94c", "#2b2100"),

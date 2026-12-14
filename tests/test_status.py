@@ -134,3 +134,35 @@ def test_storeReplacesDays(tmp_path):
     df = store.read("d")
     assert set(df[df.day == "20260101"].level) == {"level2track"}
     assert len(df[df.day == "20260102"]) == 2
+
+
+def test_level0Summary(deployment):
+    config = VISSSlib.tools.readSettings(str(deployment / "test_0.6.yaml"))
+    l0 = {r["camera"]: r for r in status.level0Summary(config, "20260110")}
+    assert set(l0) == {"leader", "follower"}
+    r = l0["leader"]
+    assert r["nTxt"] >= r["nVideo"] >= 1 and r["videoBytes"] > 0
+    assert r["nFrames"] > 0 and r["framesPerHour"] > 0
+    # the test day has only a few files, so most of it is a gap
+    assert r["gaps"]
+    none = status.level0Summary(config, "20260109")
+    assert all(x["nTxt"] == 0 and "no level0 files" in x["hint"] for x in none)
+
+
+def test_level0Gaps():
+    import datetime
+
+    t = lambda s: datetime.datetime.strptime(s, "%Y%m%d-%H%M%S")  # noqa: E731
+    starts = [
+        t(f"20260110-{h:02d}{m:02d}00") for h in range(24) for m in range(0, 60, 10)
+    ]
+    assert status._l0Gaps(starts, "20260110", 600, True) == []
+    full = starts
+    starts = [s for s in starts if not (3 <= s.hour < 5)] + [t("20260110-031234")]
+    assert status._l0Gaps(starts, "20260110", 600, True) == [
+        "03:00-03:12",
+        "03:22-05:00",
+    ]
+    assert status._l0Gaps(full[:6], "20260110", 600, True) == ["01:00-24:00"]
+    assert status._l0Gaps(full[:6], "20260110", 600, False) == []
+    assert status._l0Gaps(full[6:], "20260110", 600, False) == ["00:00-01:00"]

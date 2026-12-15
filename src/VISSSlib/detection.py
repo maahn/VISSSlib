@@ -34,6 +34,38 @@ bug fixes regarding handling of cnt children
 minCntSize = 3
 
 
+def contourPieces(cnt):
+    """
+    Pieces of a contour or of a group of contours.
+
+    A detected particle can be given as one OpenCV contour or as a group of contours
+    (list or tuple), e.g. the separate pieces of an insect whose legs or wing edges
+    were lost in the foreground mask. A group is one particle: its mask is the union of
+    the filled pieces, area and perimeter are the sums over the pieces, and the
+    point-based features (box, enclosing circle, Dmax, rotated rectangle, ellipse fit,
+    convex hull) use the points of all pieces.
+
+    Parameters
+    ----------
+    cnt : numpy.ndarray or list of numpy.ndarray
+        Contour or group of contours.
+
+    Returns
+    -------
+    list of numpy.ndarray
+        The pieces (one for a single contour).
+    """
+    if isinstance(cnt, (list, tuple)):
+        return list(cnt)
+    return [cnt]
+
+
+def contourPoints(cnt):
+    """All points of a contour or of a group of contours (see `contourPieces`)."""
+    pieces = contourPieces(cnt)
+    return pieces[0] if len(pieces) == 1 else np.vstack(pieces)
+
+
 class detectedParticles(object):
     """
     Class for detecting and managing particles in video sequences.
@@ -497,7 +529,7 @@ class detectedParticles(object):
         """
         added = False
         # check whether it touches border
-        roi = tuple(int(b) for b in self._cv2.boundingRect(cnt))
+        roi = tuple(int(b) for b in self._cv2.boundingRect(contourPoints(cnt)))
         frameHeight, frameWidth = frame1.shape[:2]
         touchesBorder = [
             roi[0] == 0,
@@ -536,7 +568,10 @@ class detectedParticles(object):
             if self.config.level1detect.isolateContour4Canny:
                 ownMask = self._cv2.fillPoly(
                     np.zeros_like(fgBoxMaskPlus),
-                    pts=[cnt - np.array([xOffset, yOffset], dtype=cnt.dtype)],
+                    pts=[
+                        c - np.array([xOffset, yOffset], dtype=c.dtype)
+                        for c in contourPieces(cnt)
+                    ],
                     color=255,
                 )
                 fgBoxMaskPlus = self._cv2.bitwise_and(fgBoxMaskPlus, ownMask)
@@ -564,7 +599,7 @@ class detectedParticles(object):
 
         # loop in case more than one particle is in single moving area
         for cnt, cntChild in zip(cnts, cntChildren):
-            if len(cnt) < minCntSize:
+            if len(contourPoints(cnt)) < minCntSize:
                 continue
 
             added = False
@@ -1129,8 +1164,9 @@ class singleParticle(object):
             Input frame
         mask1 : array
             Mask for the particle
-        cnt : array
-            Contour coordinates
+        cnt : array or list of array
+            Contour coordinates, or a group of contours that form one particle (see
+            `contourPieces`)
         cntChild : list
             Child contour coordinates
         xOffset : int
@@ -1153,7 +1189,10 @@ class singleParticle(object):
         self.capture_time = capture_time
         self.record_time = record_time
         self.nThread = nThread
-        self.cnt = cnt
+        # pieces of a group of contours (one piece for a single contour); self.cnt
+        # holds all points for the point-based features
+        self.cntPieces = contourPieces(cnt)
+        self.cnt = contourPoints(cnt)
         self.cntChild = []
         self.version = __version__.split(".")[0]
         self.testing = testing
@@ -1165,7 +1204,7 @@ class singleParticle(object):
         # self.Cx, self.Cy, self.Dx, self.Dy = self.roi
 
         particleBoxMask1 = self._cv2.fillPoly(
-            np.zeros_like(frame1), pts=[cnt], color=255
+            np.zeros_like(frame1), pts=self.cntPieces, color=255
         )
 
         for cc, cntChild1 in enumerate(cntChild):
@@ -1267,6 +1306,11 @@ class singleParticle(object):
 
         self.cnt[..., 0] += self.xOffset
         self.cnt[..., 1] += self.yOffset
+        if len(self.cntPieces) > 1:
+            # self.cnt is a copy of the points of the pieces
+            for piece in self.cntPieces:
+                piece[..., 0] += self.xOffset
+                piece[..., 1] += self.yOffset
 
         if len(self.cntChild) > 0:
             for cc in range(len(self.cntChild)):
@@ -1362,8 +1406,9 @@ class singleParticle(object):
             AR_rect = np.nan
         self.aspectRatio = (AR_ellipseDirect, AR_ellipse, AR_rect)
 
-        self.area = self._cv2.contourArea(self.cnt)
-        self.perimeter = self._cv2.arcLength(self.cnt, True)
+        # sums over the pieces of a group (the concatenated points are no polygon)
+        self.area = sum(self._cv2.contourArea(c) for c in self.cntPieces)
+        self.perimeter = sum(self._cv2.arcLength(c, True) for c in self.cntPieces)
 
         self.areaConsideringHoles = self.area
         self.perimeterConsideringHoles = self.perimeter
@@ -1371,7 +1416,11 @@ class singleParticle(object):
             self.areaConsideringHoles -= self._cv2.contourArea(cc)
             self.perimeterConsideringHoles += self._cv2.arcLength(cc, True)
 
-        M = self._cv2.moments(self.cnt)
+        M = {"m00": 0.0, "m10": 0.0, "m01": 0.0}
+        for c in self.cntPieces:
+            Mc = self._cv2.moments(c)
+            for k in M:
+                M[k] += Mc[k]
         # https://docs.opencv.org/master/dd/d49/tutorial_py_contour_features.html
         try:
             self.position_centroid = (
@@ -1504,7 +1553,9 @@ class singleParticle(object):
         (x, y, w, h) = self.roi
         self._cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 255.0, 0), 1)
 
-        self._cv2.drawContours(frame, [self.cnt], 0, np.array((255.0, 255.0, 0)), 1)
+        self._cv2.drawContours(
+            frame, self.cntPieces, -1, np.array((255.0, 255.0, 0)), 1
+        )
 
         if self.cntChild is not None:
             for cntChild in self.cntChild:

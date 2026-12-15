@@ -258,6 +258,55 @@ class TestSingleParticle:
         assert not np.isnan(sp5.angle_ellipse)
         assert not np.isnan(sp5.angle_ellipseDirect)
 
+    @pytest.mark.unit
+    def test_group_of_contours_is_one_particle_without_bridges(self, config, parent):
+        # a 30x20 and a 20x20 rectangle 6 px apart, given as one particle
+        left = _rectCnt(20, 20, 50, 40)
+        right = _rectCnt(56, 20, 76, 40)
+        sp = singleParticle(
+            parent,
+            config,
+            capture_id=1,
+            record_id=1,
+            capture_time=np.datetime64("2026-01-01"),
+            record_time=np.datetime64("2026-01-01"),
+            nThread=0,
+            pp1=0,
+            frame1=_makeFrame(),
+            mask1=None,
+            cnt=[left.copy(), right.copy()],
+            cntChild=[],
+            xOffset=3,
+            yOffset=2,
+            testing=[],
+        )
+        assert sp.success
+        # sums over the pieces
+        assert sp.area == pytest.approx(30 * 20 + 20 * 20)
+        assert sp.perimeter == pytest.approx(100 + 80)
+        # box and Dmax over the points of both pieces, offsets applied
+        assert list(sp.roi) == [23, 22, 57, 21]
+        assert sp.Dmax == pytest.approx((56**2 + 20**2) ** 0.5, rel=1e-3)
+        # area-weighted centroid of the two rectangles (+ offsets)
+        cx = (600 * 35 + 400 * 66) / 1000 + 3
+        assert sp.position_centroid == (int(cx), 32)
+        # the gap between the pieces is not part of the mask
+        assert sp.particleBoxMask[:, 31:36].max() == 0
+        assert sp.particleBoxMask.sum() / 255 == pytest.approx(31 * 21 + 21 * 21)
+        # the pieces got the offsets, too
+        assert sp.cntPieces[1][0, 0].tolist() == [59, 22]
+
+
+@pytest.mark.unit
+def test_contour_pieces_and_points():
+    from VISSSlib.detection import contourPieces, contourPoints
+
+    a, b = _rectCnt(), _rectCnt(60, 20, 70, 30)
+    assert contourPieces(a)[0] is a
+    assert contourPoints(a) is a
+    assert len(contourPieces([a, b])) == 2
+    assert contourPoints((a, b)).shape == (8, 1, 2)
+
 
 class TestDetectedParticlesAdd:
     """Unit tests for detectedParticles.add()'s bookkeeping and rejection

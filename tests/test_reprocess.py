@@ -141,3 +141,79 @@ def test_slurmWorkerName(tmp_path):
     assert name == "visss-worker-q_EXPRESS"
     assert argv[2:] == ["VISSSlib", "worker", w.queue, "--n-jobs", "1"]
     assert submit.call_args[1]["cwd"] == reprocess.processingDir(w.queue)
+
+
+def _writeTask(queue, leaseEnd, ident, fOut, mtime):
+    import json
+
+    os.makedirs(os.path.join(queue, "queue"), exist_ok=True)
+    os.makedirs(os.path.join(queue, "movement"), exist_ok=True)
+    name = f"{leaseEnd}--{ident}.json"
+    path = os.path.join(queue, "queue", name)
+    task = {
+        "payload": [
+            ["VISSSlib.tools", "runCommandInQueue"],
+            [["true", fOut]],
+            {},
+            -1,
+        ],
+        "id": ident,
+    }
+    with open(path, "w") as f:
+        json.dump(task, f)
+    with open(os.path.join(queue, "movement", ident), "w") as f:
+        f.write(name + "\n")
+    os.utime(path, (mtime, mtime))
+    return path
+
+
+def test_removeFinishedLeased(tmp_path):
+    """A finished task left under its lease is removed, others stay."""
+    import time
+
+    queue = str(tmp_path / "queue")
+    now = time.time()
+    leased = int(now) + 3600
+    done = tmp_path / "done"
+    done.mkdir()
+
+    # finished: output newer than the task file -> removed
+    out1 = str(done / "a")
+    open(out1, "w").close()
+    t1 = _writeTask(queue, leased, "aaa", out1, now - 100)
+    # output older than the enqueue time (earlier run) -> kept
+    out2 = str(done / "b")
+    open(out2, "w").close()
+    os.utime(out2, (now - 1000, now - 1000))
+    t2 = _writeTask(queue, leased, "bbb", out2, now - 100)
+    # broken sentinel counts as finished -> removed
+    out3 = str(done / "c")
+    open(out3 + ".broken.txt", "w").close()
+    t3 = _writeTask(queue, leased, "ccc", out3, now - 100)
+    # not leased (lease in the past) -> kept, a worker takes it
+    out4 = str(done / "d")
+    open(out4, "w").close()
+    t4 = _writeTask(queue, int(now) - 10, "ddd", out4, now - 100)
+    # no output at all -> kept
+    t5 = _writeTask(queue, leased, "eee", str(done / "e"), now - 100)
+
+    assert reprocess.removeFinishedLeased(queue) == 2
+    assert not os.path.exists(t1) and not os.path.exists(t3)
+    assert not os.path.exists(os.path.join(queue, "movement", "aaa"))
+    assert all(os.path.exists(t) for t in (t2, t4, t5))
+    assert reprocess.queueDepth(queue) == 3
+
+
+def test_waitForDrainStaleLease(tmp_path):
+    """waitForDrain does not wait for the lease of a finished task."""
+    import time
+
+    queue = str(tmp_path / "queue")
+    out = str(tmp_path / "done")
+    open(out, "w").close()
+    _writeTask(queue, int(time.time()) + 6 * 3600, "aaa", out, time.time() - 100)
+    workers = mock.Mock()
+    workers.count.return_value = 1
+    with mock.patch.object(reprocess.time, "sleep"):
+        reprocess.waitForDrain("test", queue, workers, 1, pollSeconds=0)
+    assert reprocess.queueDepth(queue) == 0

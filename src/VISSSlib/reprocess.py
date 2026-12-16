@@ -20,6 +20,7 @@ workers of different queues can be told apart.
 """
 
 import glob
+import json
 import os
 import subprocess
 import sys
@@ -61,6 +62,87 @@ def leasedCount(queue):
                 n += 1
         except ValueError:
             pass
+    return n
+
+
+def _taskOutput(taskFile):
+    """
+    Output file of a queued ``runCommandInQueue`` task, or None.
+
+    The task file holds ``{"payload": [[module, function], [[command, fOut]],
+    kwargs, ...], ...}``.
+    """
+    try:
+        with open(taskFile) as f:
+            task = json.load(f)
+        (module, function), args = task["payload"][:2]
+        if function != "runCommandInQueue":
+            return None
+        fOut = args[0][1]
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return None
+    return fOut if isinstance(fOut, str) and fOut else None
+
+
+def _taskFinished(taskFile):
+    """
+    Whether a queued task already left its terminal artifact.
+
+    ``runCommandInQueue`` only succeeds when ``fOut``, ``fOut.nodata`` or
+    ``fOut.broken.txt`` exists, so one of them newer than the task file (its
+    enqueue time; a lease renames the file and keeps the mtime) means the
+    task ran to the end.
+    """
+    fOut = _taskOutput(taskFile)
+    if fOut is None:
+        return False
+    try:
+        enqueued = os.path.getmtime(taskFile)
+    except OSError:
+        return False
+    for f in (fOut, f"{fOut}.nodata", f"{fOut}.broken.txt"):
+        try:
+            if os.path.getmtime(f) >= enqueued:
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def removeFinishedLeased(queue):
+    """
+    Remove leased task files whose task already finished.
+
+    On NFS, taskqueue's ``delete()`` can miss the leased file name (it only
+    removes the names recorded in ``movement/<id>``), so a finished task stays
+    in ``queue/`` until its lease runs out and the queue never looks drained.
+    Call this only while no task is processing: a running task may have a
+    fresh output from an earlier run.
+
+    Returns
+    -------
+    int
+        Number of removed task files.
+    """
+    now = time.time()
+    n = 0
+    for f in glob.glob(os.path.join(queue, "queue", "*")):
+        name = os.path.basename(f)
+        try:
+            leaseEnd, ident = name.split("--", 1)
+            if int(leaseEnd) <= now:
+                continue  # not leased: a worker will pick it up
+        except ValueError:
+            continue
+        if not _taskFinished(f):
+            continue
+        log.warning(
+            f"task {ident} is finished ({_taskOutput(f)} exists) but its "
+            f"queue file stayed; removing {f}"
+        )
+        tools.tryRemovingFile(f)
+        tools.tryRemovingFile(os.path.join(queue, "movement", ident.rsplit(".", 1)[0]))
+        n += 1
     return n
 
 
@@ -257,14 +339,24 @@ def waitForDrain(
     Wait until the queue is empty and nothing is processed any more.
 
     The queue is looked at every ``pollSeconds``; workers are checked (and
-    restarted if they died) every ``workerCheckSeconds``.
+    restarted if they died) every ``workerCheckSeconds``. A leased task file
+    whose task already finished (see :func:`removeFinishedLeased`) is removed
+    instead of waiting for its lease to run out.
     """
     log.info(f"waiting for {label} to drain")
     stableEmpty = 0
+    stableIdle = 0
     lastWorkerCheck = time.time()
     lastLog = 0.0
     while True:
         qd, pc = queueDepth(queue), processingCount(queue)
+        # tasks left but nothing processing: a finished task may have stayed
+        # in the queue under its lease (taskqueue delete() on NFS); its
+        # output tells. Two polls in a row avoid the moment between leasing
+        # a task and starting it.
+        stableIdle = stableIdle + 1 if (qd > 0 and pc == 0) else 0
+        if stableIdle >= 2 and removeFinishedLeased(queue):
+            qd = queueDepth(queue)
         now = time.time()
         if now - lastLog >= logSeconds or (qd == 0 and pc == 0):
             log.info(f"{label}: queue depth {qd}, processing {pc}")

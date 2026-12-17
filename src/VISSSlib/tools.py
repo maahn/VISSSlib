@@ -624,6 +624,24 @@ def readSettings(fname):
         config = flatten_dict.flatten(DEFAULT_SETTINGS)
         with open(fname, "r") as stream:
             loadedSettings = flatten_dict.flatten(yaml.load(stream, Loader=yaml.Loader))
+            dataFixesKey = ("dataFixes",)
+            # legacy names of the frame mapping fix and its settings
+            for old, new in [
+                ("mosaicFrameMappingExclude", "frameMappingExclude"),
+                ("mosaicFrameMappingFallback", "frameMappingFallback"),
+                ("mosaicFallbackFixes", "frameMappingFallbackFixes"),
+            ]:
+                if (old,) in loadedSettings:
+                    log.warning(f"setting {old} is now called {new}")
+                    loadedSettings[(new,)] = loadedSettings.pop((old,))
+            if dataFixesKey in loadedSettings and (
+                "mosaicFrameMapping" in (loadedSettings[dataFixesKey] or [])
+            ):
+                log.warning("dataFix mosaicFrameMapping is now called frameMapping")
+                loadedSettings[dataFixesKey] = [
+                    "frameMapping" if f == "mosaicFrameMapping" else f
+                    for f in loadedSettings[dataFixesKey]
+                ]
             # Check for keys in loadedSettings that are not in DEFAULT_SETTINGS
             default_keys = set(flatten_dict.flatten(DEFAULT_SETTINGS).keys())
             exception_top = {}
@@ -646,7 +664,6 @@ def readSettings(fname):
             # with the yaml's own value instead of letting the plain update()
             # below silently drop the defaults whenever a yaml declares its
             # own (even empty) dataFixes list.
-            dataFixesKey = ("dataFixes",)
             if dataFixesKey in loadedSettings:
                 merged = list(DEFAULT_SETTINGS["dataFixes"])
                 for fix in loadedSettings[dataFixesKey] or []:
@@ -682,23 +699,6 @@ def isBadPeriod(case, config, product=None):
         Case identifier (YYYYMMDD or YYYYMMDD-HHMMSS)
     config : dict
         Configuration dictionary
-            # legacy names of the frame mapping fix and its settings
-            for old, new in [
-                ("mosaicFrameMappingExclude", "frameMappingExclude"),
-                ("mosaicFrameMappingFallback", "frameMappingFallback"),
-                ("mosaicFallbackFixes", "frameMappingFallbackFixes"),
-            ]:
-                if (old,) in loadedSettings:
-                    log.warning(f"setting {old} is now called {new}")
-                    loadedSettings[(new,)] = loadedSettings.pop((old,))
-            if dataFixesKey in loadedSettings and (
-                "mosaicFrameMapping" in loadedSettings[dataFixesKey]
-            ):
-                log.warning("dataFix mosaicFrameMapping is now called frameMapping")
-                loadedSettings[dataFixesKey] = [
-                    "frameMapping" if f == "mosaicFrameMapping" else f
-                    for f in loadedSettings[dataFixesKey]
-                ]
     product : str, optional
         Product level to check. If None, returns True if case is bad for any product.
 

@@ -1,0 +1,18 @@
+# Settings of the first VISSS generation (VISSS1, Mako G-131 cameras).
+# Merged over tools.DEFAULT_SETTINGS and below the instrument and deployment
+# settings, see docs/source/config_files.rst. The blur threshold table of the
+# generation is blurTables.GENERATION_BLUR_TABLES["visss"].
+model: M1280
+level1track:
+  # initial size-velocity relation of the tracking (v = slope * size + intercept)
+  velocityGuess:
+    area:
+      slope: 0.089
+      intercept: 1.605
+    pixSum:
+      slope: 0.6983828315318985
+      intercept: -0.5487112497963409
+level2:
+  # complexity-riming relation of Maherndl et al. (2024, AMT 17, 1475-1495)
+  # adapted to the resolution of the generation: a0, a1, a2, a3
+  complexityCoefficients: [1.20692082, -0.0051769, -0.00143907, -0.31902574]

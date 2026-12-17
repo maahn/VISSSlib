@@ -32,6 +32,7 @@ python-version = "3.11"
 
 [tool.ty.src]
 include = [
+    "src/VISSSlib/layers.py",
     "src/VISSSlib/reprocess.py",
     "src/VISSSlib/scheduler.py",
     "src/VISSSlib/status.py",

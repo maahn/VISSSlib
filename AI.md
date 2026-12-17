@@ -207,13 +207,28 @@ Do not combine with `captureIdOverflows` for 32-bit capture ids.
 
 Deployments are described by YAML settings files (see `sample.yaml`,
 `docs/source/config_files.rst`) with keys like `leader`/`follower` (camera IDs),
-`fps`/`resolution`/`frame_height`/`frame_width`, `path`/`pathOut`/`pathQuicklooks`
+`fps`/`frame_height`/`frame_width`, `path`/`pathOut`/`pathQuicklooks`
 (templated with `{level}`), `site`, `start`/`end`, `rotate` (per-period camera
-transformation priors), and `calibration`. `tools.readSettings` merges a settings file over
-`DEFAULT_SETTINGS` (via `flatten_dict`, since settings are nested), warns on unknown keys
+transformation priors), and `calibration`. The deployment files live in a separate
+config repository, not here. `tools.readSettings` merges, via `layers.mergeLayers`
+(lowest precedence first): `DEFAULT_SETTINGS`, the generation profile
+`src/VISSSlib/instruments/generations/<visssGen>.yaml`, the instrument
+`src/VISSSlib/instruments/<instrument>.yaml` (period valid at the deployment's start;
+cameras, calibration; only if the deployment sets `instrument`), the deployment's
+`include` files, and the deployment file. `dataFixes` is the union of all layers;
+`${NAME}` in strings is replaced by environment variables. It warns on unknown keys
 (except under `rotate`), resolves relative paths against the YAML file's directory, and
 expands `$HOSTNAME`. The resulting config is an `addict`-based `DictNoDefault` — accessing
 an undefined key raises `KeyError` rather than silently returning `{}`.
+`python -m VISSSlib tools.showSettings settings.yaml` prints the merged result.
+
+Where a value belongs: depends on the VISSS generation (resolution, contrast) → its
+generation profile (blur tables: `blurTables.GENERATION_BLUR_TABLES`); on the physical
+unit (cameras, lens, calibration) → the instrument file, as a new period when the
+hardware changes; on the site or period → the deployment file. Don't add new
+`if config.visssGen == ...` or `if config.site == ...` branches: add a setting to the
+profile, or a named `dataFixes` entry. Algorithm constants that never vary per
+deployment stay in the code.
 
 ### Logging
 

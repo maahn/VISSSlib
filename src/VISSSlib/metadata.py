@@ -490,9 +490,9 @@ def _getMetaData1(
         ]
     elif (
         (asciiVersion == 0.3)
-        and (config.site == "lim")
+        and ("asciiFormat03Early" in config.dataFixes)
         and (record_starttime < datetime.datetime(2021, 7, 1))
-    ):  # intermediate version, 2021-07-01  is a rough estinate
+    ):  # intermediate version at LIM, 2021-07-01  is a rough estimate
         asciiNames = [
             "capture_time",
             "record_time",
@@ -1299,8 +1299,8 @@ def getEvents(fnames0, config, fname0status=None):
                 coords=[metaDats.file_starttime, bins4xr],
             )
 
-    # no status files are available for MOSAiC, therefore use netcdf generated from log files to figure out when instrument was started (and clock was reset!)
-    if (len(fnames0) > 0) and (config.site == "mosaic"):
+    # dataFix noStatusFiles: no status files are available (MOSAiC), therefore use netcdf generated from log files to figure out when instrument was started (and clock was reset!)
+    if (len(fnames0) > 0) and ("noStatusFiles" in config.dataFixes):
         # because this is the only time we use _softwareStarttimes files, name is hardcoded here:
         path = config.pathOut.format(
             level="metaEvents", version=".".join(__version__.split(".")[:2])

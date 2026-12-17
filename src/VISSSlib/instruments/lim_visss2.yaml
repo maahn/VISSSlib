@@ -1,0 +1,12 @@
+# VISSS2 of LIM (University of Leipzig): Ny-Alesund. See lim_visss1.yaml.
+generation: visss2
+periods:
+  "2021-10-01":
+    cameras:
+      leader: S1242799
+      follower: S1242357
+    settings:
+      model: M2050
+      calibration:  # NYA sphere calibration 20230323
+        slope: 0.02311
+        slope_err: 0.00003

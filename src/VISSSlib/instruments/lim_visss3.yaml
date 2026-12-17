@@ -1,0 +1,22 @@
+# VISSS3 of LIM (University of Leipzig): Hyytiala. See lim_visss1.yaml.
+generation: visss3
+periods:
+  "2023-11-01":
+    cameras:
+      leader: H2212557
+      follower: H2212528
+    settings:
+      model: M2050
+      calibration:
+        # LIM sphere calibration 20231103 (calibration_analyzeVisss3WorkingDistance);
+        # slope_err: 0.47 % of slope from the leader/follower difference, the size
+        # dependence and the fit statistics (refit 2026-12-17). The fit intercept
+        # (~1 px) is not used, it depends on the particle shape.
+        slope: 0.021409638071724385
+        slope_err: 0.00010
+  "2024-11-11":
+    # follower camera replaced by H2750517, former follower is now the leader;
+    # same lens, so the calibration is unchanged
+    cameras:
+      leader: H2212528
+      follower: H2750517

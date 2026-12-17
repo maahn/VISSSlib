@@ -792,7 +792,8 @@ def _reportForYaml(report, leaderTime, followerTime):
 # Settings from the data acquisition configuration
 # ---------------------------------------------------------------------------
 
-#: values per hardware generation that the acquisition config does not hold;
+#: values per hardware generation that the acquisition config does not hold,
+#: for cameras that are not in a known instrument (layers.findInstrument);
 #: calibration from the last sphere calibrations (sample.yaml: HYY/SAIL for
 #: VISSS, nyaalesund_v6: NYA 20230323 for VISSS2). Replace with a new
 #: calibration when there is one.
@@ -936,9 +937,20 @@ def settingsFromAcquisition(visssYaml="~/.visss.yaml", workDir=None, write=True)
         "end": "today",
         "level3": {"combinedRiming": {"processRetrieval": False}},
     }
-    settings.update(GENERATION_DEFAULTS.get(gen, {}))
-    if gen not in GENERATION_DEFAULTS:
+    from .layers import findInstrument
+
+    instrument = findInstrument(
+        cams["leader"], cams["follower"], gen, settings["start"]
+    )
+    defaults = dict(GENERATION_DEFAULTS.get(gen, {}))
+    if instrument is not None:
+        # cameras, model and calibration come from the instrument file
+        settings["instrument"] = instrument
+        defaults.pop("model", None)
+        defaults.pop("calibration", None)
+    elif gen not in GENERATION_DEFAULTS:
         log.warning(f"no defaults for {gen}: set model and calibration by hand")
+    settings.update(defaults)
 
     fname = os.path.join(workDir, f"{name}.yaml")
     if write:
@@ -956,7 +968,12 @@ def settingsFromAcquisition(visssYaml="~/.visss.yaml", workDir=None, write=True)
         header = (
             f"# made by VISSSlib.commissioning.settingsFromAcquisition from\n"
             f"# {configFile} on {datetime.date.today()}.\n"
-            f"# calibration: default of {gen}; replace after a sphere calibration.\n"
+            + (
+                f"# calibration: of instrument {instrument}.\n"
+                if instrument is not None
+                else f"# calibration: default of {gen}; replace after a sphere "
+                "calibration.\n"
+            )
         )
         with open(fname, "w") as f:
             f.write(header)

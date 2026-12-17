@@ -1,11 +1,63 @@
 Configuration files
 ===================
 
-Every deployment (one site, for one period) is described by a single YAML
+Every deployment (one site, for one period) is described by a YAML
 settings file (see ``sample.yaml`` in the repository root for a complete,
-annotated example). How the file is loaded and merged is covered in
-:doc:`tools` (:func:`VISSSlib.tools.readSettings`) — this page is about
-what to put *in* it.
+annotated example). It only needs to hold what is specific to the
+deployment: values of the code, of the VISSS generation and of the physical
+instrument come from other layers.
+
+Settings layers
+---------------
+
+:func:`VISSSlib.tools.readSettings` merges, lowest precedence first
+(:mod:`VISSSlib.layers`):
+
+1. :data:`VISSSlib.tools.DEFAULT_SETTINGS` -- defaults of the code.
+2. The **generation profile** ``src/VISSSlib/instruments/generations/<visssGen>.yaml``
+   -- values that depend on the VISSS generation, e.g. the coefficients of the
+   complexity-riming relation (``level2.complexityCoefficients``) and the
+   initial size-velocity relation of the tracking
+   (``level1track.velocityGuess``). The blur threshold table of each
+   generation is in :data:`VISSSlib.blurTables.GENERATION_BLUR_TABLES`.
+3. The **instrument** ``src/VISSSlib/instruments/<instrument>.yaml``, if the
+   deployment sets ``instrument`` (a name, or a path relative to the
+   deployment file). It describes one physical VISSS, period by period::
+
+       generation: visss3
+       periods:
+         "2023-11-01":
+           cameras: {leader: H2212557, follower: H2212528}
+           settings:            # any settings keys
+             model: M2050
+             calibration: {slope: 0.0214096, slope_err: 0.00010}
+         "2024-11-11":         # follower replaced, same lens
+           cameras: {leader: H2212528, follower: H2750517}
+
+   A period's settings update those of the earlier periods. The deployment
+   gets the period valid at its ``start``; if the hardware changes before
+   its ``end``, loading fails, so split the deployment at that date. The
+   instrument sets ``visssGen`` and, unless the deployment sets them,
+   ``leader``/``follower`` (``leader_<serial>``); a deployment's own
+   ``leader``/``follower`` (also old names like ``trigger_S1145792``) must
+   have the instrument's serial numbers. Instruments are part of VISSSlib
+   (versioned with the code that uses them); use a path for an instrument
+   that is not.
+4. The files in the deployment's ``include`` list (paths relative to the
+   deployment file, ``~`` allowed), e.g. to keep the long ``rotate`` list or
+   credentials out of the main file.
+5. The deployment file itself.
+
+Every key is replaced by the higher layer, except ``dataFixes``, which is the
+union of all layers. Strings may refer to environment variables as
+``${NAME}`` (e.g. ``aux.ARM.user: ${VISSS_ARM_USER}``); loading fails if the
+variable is not set.
+
+``python -m VISSSlib tools.showSettings settings.yaml`` prints the merged
+settings and the files they come from; with ``--redundant`` it lists the
+keys of the deployment file that only repeat the value they would get
+anyway and can be removed. The instrument name is written to the global
+attribute ``instrument`` of the netCDF files.
 
 Required top-level keys
 -----------------------------
@@ -42,9 +94,8 @@ Required top-level keys
    * - pathQuicklooks
      - Base path template for quicklook images; same templating
    * - visssGen
-     - Instrument generation (``visss``, ``visss2``, ``visss3``) — several
-       modules (e.g. :doc:`tracking`'s size-velocity reference table)
-       branch on this
+     - Instrument generation (``visss``, ``visss2``, ``visss3``), selects the
+       generation profile; set by ``instrument`` if given
    * - site
      - Deployment site identifier, conventionally three letters
    * - start
@@ -55,7 +106,7 @@ Required top-level keys
    * - name
      - Human-readable deployment name
    * - model
-     - Camera model name, e.g. ``M1280``
+     - Camera model name, e.g. ``M1280``; default from the generation profile
 
 ``path``/``pathOut``/``pathQuicklooks`` are resolved relative to the
 settings file's own directory if not already absolute, and ``$HOSTNAME``
@@ -85,9 +136,12 @@ given deployment actually needs to change.
 
    * - Key
      - Description
+   * - instrument, include
+     - Physical VISSS and further settings files, see `Settings layers`_.
    * - calibration
-     - ``slope``/``slope_err``: the pixel-to-metric conversion factor,
-       obtained empirically per instrument — see :doc:`calibration`.
+     - ``slope``/``slope_err``: the pixel-to-metric conversion factor
+       [px/µm], obtained empirically per instrument — see :doc:`calibration`.
+       Normally set by the instrument.
    * - rotate
      - Per-period camera misalignment priors
        (``camera_phi``/``camera_theta``/``camera_Ofz`` and their errors,
@@ -127,7 +181,8 @@ given deployment actually needs to change.
      - Blur threshold of ``level2detect`` (see :doc:`distributions`).
        ``blurTable`` names a deployment specific table in
        :data:`VISSSlib.blurTables.BLUR_TABLES` (e.g. ``hyytiala2_v4``) that
-       replaces the table of the VISSS generation, needed when a camera pair
+       replaces the table of the VISSS generation
+       (:data:`VISSSlib.blurTables.GENERATION_BLUR_TABLES`), needed when a camera pair
        has a different image contrast. ``blurScaleFromOtherCamera: true``
        scales the table of the fainter camera with the hourly sharpness of
        the other camera; makes ``level2detect`` depend on ``level1detect`` of

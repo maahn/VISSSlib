@@ -196,8 +196,9 @@ def test_settingsFromAcquisition(tmp_path):
     assert s["computers"] == ["visss11gb", "visss11gb"] and s["visssGen"] == "visss"
     assert (s["frame_width"], s["frame_height"]) == (1280, 1024)
     assert s["site"] == "eriswil" and s["start"] == "2026-01-01"
-    assert s["calibration"]["slope"] == 0.017 and s["nThreads"] == 1
+    assert s["instrument"] == "lim_visss1" and s["nThreads"] == 1
     config = VISSSlib.tools.readSettings(fname)
+    assert config.calibration.slope == 0.017 and config.model == "M1280"
     for cam in ["leader", "follower"]:
         files = VISSSlib.files.FindFiles("20260110", cam, config).listFiles("level0txt")
         assert len(files) == 1 and files[0].endswith("20260110-083000_0.txt")

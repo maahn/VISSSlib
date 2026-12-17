@@ -1812,8 +1812,9 @@ def _resolveMatchingOffset(
         return None
 
     # In theory, capture time is much better, but there are cases were it is off. Try to identify them by chgecking whether record_time yielded more matches.
-    # for mosaic, capture time is pretty much useless!
-    if (nMatched2 > nMatched1) or (config.site == "mosaic"):
+    # dataFix captureTimeUnreliable: always use record_time (MOSAiC, where capture
+    # time is pretty much useless)
+    if (nMatched2 > nMatched1) or ("captureTimeUnreliable" in config.dataFixes):
         if nMatched2 == -99:
             log.error(
                 tools.concat(

@@ -25,6 +25,7 @@ setuptools.setup(
     ],
     package_dir={"": "src"},
     packages=setuptools.find_packages(where="src"),
+    package_data={"VISSSlib": ["instruments/*.yaml", "instruments/generations/*.yaml"]},
     python_requires=">=3.11",
     install_requires=[
         "numpy",

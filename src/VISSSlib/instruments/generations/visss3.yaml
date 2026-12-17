@@ -1,0 +1,12 @@
+# Settings of the third VISSS generation (VISSS3), see generations/visss.yaml.
+model: M2050
+level1track:
+  velocityGuess:
+    area:
+      slope: 0.089
+      intercept: 1.441
+    pixSum:
+      slope: 0.6983828315318985
+      intercept: -0.5487112497963409
+level2:
+  complexityCoefficients: [1.22888785, -0.00440436778, -0.00093210578, -0.304682514]

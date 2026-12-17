@@ -1,0 +1,18 @@
+# VISSS1 of LIM (University of Leipzig): MOSAiC, Hyytiala, SAIL, Eriswil, ...
+#
+# An instrument file describes one physical VISSS: its generation and, per
+# period, the cameras and the settings that belong to the hardware (optics,
+# calibration). A period applies from its date on until the next period; its
+# settings update those of the previous periods. A deployment selects the
+# instrument with `instrument: lim_visss1` and must not span a period change.
+generation: visss
+periods:
+  "2019-10-01":
+    cameras:
+      leader: S1145792
+      follower: S1143155
+    settings:
+      model: M1280
+      calibration:  # HYY sphere calibration 20210907 and SAIL 20230606
+        slope: 0.017
+        slope_err: 0.00001

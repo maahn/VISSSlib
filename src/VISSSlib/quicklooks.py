@@ -951,7 +951,7 @@ def createLevel1detectQuicklook(
     ):
         return None, None
 
-    if site != "mosaic":
+    if "noStatusFiles" not in config.dataFixes:
         noLevel0Yet = (len(ff.listFiles("level0")) == 0) and (
             len(ff.listFiles("level0status")) == 0
         )
@@ -3055,7 +3055,7 @@ def createLevel1matchParticlesQuicklook(
     ):
         return None, None
 
-    if site != "mosaic":
+    if "noStatusFiles" not in config.dataFixes:
         noLevel0Yet = (len(ff.listFiles("level0")) == 0) and (
             len(ff.listFiles("level0status")) == 0
         )
@@ -4214,7 +4214,9 @@ def createLevel1trackParticles(
             return None, None
     else:
         # raw level0 is gone (e.g. Ny-Ålesund): rely on the processed files only
-        if site != "mosaic" and len(ff.listFilesExt("level1track")) == 0:
+        if "noStatusFiles" not in config.dataFixes and (
+            len(ff.listFilesExt("level1track")) == 0
+        ):
             print("NO DATA (no level0 and no level1track)", fOut)
             return None, None
         log.info("no level0 on disk - using processed level1track only")

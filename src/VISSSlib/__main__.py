@@ -238,6 +238,9 @@ def main():
     elif cmd == "tools.copyLastMetaRotation":
         tools.copyLastMetaRotation(args.settings, args.from_case, args.to_case)
 
+    elif cmd == "tools.showSettings":
+        print(tools.showSettings(args.settings, redundant=args.redundant))
+
     elif cmd == "tools.reportLastFiles":
         output = tools.reportLastFiles(args.settings)
         print(output)

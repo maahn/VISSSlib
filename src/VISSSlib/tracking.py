@@ -16,33 +16,6 @@ from . import __version__, files, matching, tools
 warnings.filterwarnings("ignore", category=RuntimeWarning)
 
 
-_reference_slopes = {
-    "area": {
-        "visss": 0.089,
-        "visss2": 0.089,
-        "visss3": 0.089,
-    },
-    "pixSum": {  # yes, these values should be visss specific but the effect of particle type is much larger than visss resolution
-        "visss": 0.6983828315318985,
-        "visss2": 0.6983828315318985,
-        "visss3": 0.6983828315318985,
-    },
-}
-
-
-_reference_intercepts = {
-    "area": {
-        "visss": 1.605,
-        "visss2": 1.463,
-        "visss3": 1.441,
-    },
-    "pixSum": {  # yes, these values should be visss specific but the effect of particle type is much larger than visss resolution
-        "visss": -0.5487112497963409,
-        "visss2": -0.5487112497963409,
-        "visss3": -0.5487112497963409,
-    },
-}
-
 # x: x, xvel, y, yvel, z, zvel
 # z = x,y,z
 
@@ -888,16 +861,12 @@ class Tracker(object):
         self._localFlowKey = None
         self._setScales(self.dvScaleDefault, np.array(self.velocitySigmaDefault))
 
-        if velSlope is None:
-            self.velGuess_slope = _reference_slopes[self.sizeVariable][config.visssGen]
-        else:
-            self.velGuess_slope = velSlope
-        if velIntercept is None:
-            self.velGuess_intercept = _reference_intercepts[self.sizeVariable][
-                config.visssGen
-            ]
-        else:
-            self.velGuess_intercept = velIntercept
+        # initial size-velocity relation of the generation profile
+        velGuess = config.level1track.velocityGuess[self.sizeVariable]
+        self.velGuess_slope = velGuess.slope if velSlope is None else velSlope
+        self.velGuess_intercept = (
+            velGuess.intercept if velIntercept is None else velIntercept
+        )
 
         # use only a fraction of the backSteps for reference data ppoints
         if self.sizeVariable == "pixSum":
@@ -1687,10 +1656,9 @@ class Tracker(object):
         self.costGuessFactor = 4
 
         # first resteto standard values
-        self.velGuess_slope = _reference_slopes[self.sizeVariable][self.config.visssGen]
-        self.velGuess_intercept = _reference_intercepts[self.sizeVariable][
-            self.config.visssGen
-        ]
+        velGuess = self.config.level1track.velocityGuess[self.sizeVariable]
+        self.velGuess_slope = velGuess.slope
+        self.velGuess_intercept = velGuess.intercept
 
         if len(self._archiveTrackTimes) > 0:
             nSamples = self._archiveTrackNSamples.values

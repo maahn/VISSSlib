@@ -247,7 +247,12 @@ DEFAULT_SETTINGS = {
     "start": None,
     "end": None,
     "name": None,
-    "model": None,
+    "model": None,  # default from the generation profile
+    # physical VISSS (instruments/<instrument>.yaml or a path): sets cameras,
+    # calibration, visssGen, ... of the deployment's period, see layers.py
+    "instrument": None,
+    # further settings files merged below this one (e.g. rotation priors)
+    "include": None,
     # mostly default settings
     # optional site coordinates, written as nc attributes if set
     "latitude": None,
@@ -373,6 +378,11 @@ DEFAULT_SETTINGS = {
     "level1shape": {},
     "level1track": {
         "maxMovingObjects": 300,  # 60 until 18.9.24
+        # initial size-velocity relation, from the generation profile
+        "velocityGuess": {
+            "area": {"slope": None, "intercept": None},
+            "pixSum": {"slope": None, "intercept": None},
+        },
     },
     "level2": {
         # level2detect: scale the blur threshold of the fainter camera with the ratio of
@@ -385,6 +395,9 @@ DEFAULT_SETTINGS = {
         # used by level2detect instead of the table of the VISSS generation, for
         # camera pairs with a different image contrast. None: table of the generation
         "blurTable": None,
+        # coefficients a0..a3 of the complexity-riming relation, from the
+        # generation profile
+        "complexityCoefficients": None,
         "correctForSmallOnes": False,
         "freq": "1min",
         "processL2detect": True,
@@ -604,7 +617,11 @@ def nicerNames(string):
 
 def readSettings(fname):
     """
-    Read configuration settings from a YAML file. Default is taken from DEFAULT_SETTINGS
+    Read configuration settings from a YAML file.
+
+    The file is merged over DEFAULT_SETTINGS, the generation profile of its
+    visssGen and, if it sets ``instrument``, the instrument file; see
+    layers.py and docs/source/config_files.rst.
 
     Parameters
     ----------
@@ -617,64 +634,21 @@ def readSettings(fname):
         Configuration settings.
     """
     import flatten_dict
-    import yaml
+
+    from . import layers
 
     if type(fname) is str:
-        # we have to flatten the dictionary so that update works
-        config = flatten_dict.flatten(DEFAULT_SETTINGS)
-        with open(fname, "r") as stream:
-            loadedSettings = flatten_dict.flatten(yaml.load(stream, Loader=yaml.Loader))
-            dataFixesKey = ("dataFixes",)
-            # legacy names of the frame mapping fix and its settings
-            for old, new in [
-                ("mosaicFrameMappingExclude", "frameMappingExclude"),
-                ("mosaicFrameMappingFallback", "frameMappingFallback"),
-                ("mosaicFallbackFixes", "frameMappingFallbackFixes"),
-            ]:
-                if (old,) in loadedSettings:
-                    log.warning(f"setting {old} is now called {new}")
-                    loadedSettings[(new,)] = loadedSettings.pop((old,))
-            if dataFixesKey in loadedSettings and (
-                "mosaicFrameMapping" in (loadedSettings[dataFixesKey] or [])
-            ):
-                log.warning("dataFix mosaicFrameMapping is now called frameMapping")
-                loadedSettings[dataFixesKey] = [
-                    "frameMapping" if f == "mosaicFrameMapping" else f
-                    for f in loadedSettings[dataFixesKey]
-                ]
-            # Check for keys in loadedSettings that are not in DEFAULT_SETTINGS
-            default_keys = set(flatten_dict.flatten(DEFAULT_SETTINGS).keys())
-            exception_top = {}
-            for key in loadedSettings.keys():
-                if key not in default_keys:
-                    # Skip keys in exception_top (top-level) and any key under 'rotate'
-                    # and the date keys of aux.radar.calibrationOffset
-                    if (
-                        (len(key) == 1 and key[0] in exception_top)
-                        or (len(key) > 0 and key[0] in ["rotate"])
-                        or key[:3] == ("aux", "radar", "calibrationOffset")
-                    ):
-                        continue
-                    log.warning(
-                        f"Key {key} in settings file is not in the default settings and might be unused."
-                    )
-            # dataFixes is additive, not overridden like every other setting:
-            # DEFAULT_SETTINGS["dataFixes"] holds fixes meant to apply to every
-            # deployment regardless of what a specific yaml lists, so union it
-            # with the yaml's own value instead of letting the plain update()
-            # below silently drop the defaults whenever a yaml declares its
-            # own (even empty) dataFixes list.
-            if dataFixesKey in loadedSettings:
-                merged = list(DEFAULT_SETTINGS["dataFixes"])
-                for fix in loadedSettings[dataFixesKey] or []:
-                    if fix not in merged:
-                        merged.append(fix)
-                loadedSettings[dataFixesKey] = merged
-            config.update(loadedSettings)
+        # generation profile, instrument, includes and the file itself, see
+        # layers.py. DEFAULT_SETTINGS["dataFixes"] holds fixes meant to apply
+        # to every deployment, so dataFixes are the union of all layers.
+        config, sources = layers.mergeLayers(
+            fname, DEFAULT_SETTINGS, extraDataFixes=DEFAULT_SETTINGS["dataFixes"]
+        )
         # unflatten again and convert to addict.Dict
         config = DictNoDefault(flatten_dict.unflatten(config))
 
         config["filename"] = fname
+        config["settingsSources"] = sources
         config["basename"] = os.path.basename(fname)
         config["dirname"] = os.path.dirname(os.path.abspath(fname))
 
@@ -2499,6 +2473,8 @@ def finishNc(dat, site, visssGen, extra={}, config=None):
         for k in ("latitude", "longitude", "altitude"):
             if config.get(k) is not None:
                 dat.attrs[k] = float(config[k])
+        if config.get("instrument"):
+            dat.attrs["instrument"] = str(config["instrument"])
 
     for k in list(dat.data_vars) + list(dat.coords):
         if dat[k].dtype == np.float64:
@@ -3793,6 +3769,51 @@ def copyLastMetaRotation(config, fromCase, toCase):
     to_netcdf2(metaRotLast, config, fnameNew)
 
 
+def showSettings(settings, redundant=False):
+    """
+    Merged settings of a deployment as YAML, with the files they come from.
+
+    Parameters
+    ----------
+    settings : str
+        Deployment settings file.
+    redundant : bool, optional
+        Only list the keys of the deployment file that repeat the value of its
+        instrument or generation profile (and can be removed from the file).
+
+    Returns
+    -------
+    str
+    """
+    import yaml
+
+    from . import layers
+
+    if redundant:
+        keys = layers.redundantKeys(settings, DEFAULT_SETTINGS)
+        if not keys:
+            return "no redundant keys (or no instrument set)"
+        return "\n".join(f"{'.'.join(k)}: {v!r}" for k, v in keys)
+    config = readSettings(settings)
+    head = "# merged from (lowest precedence first):\n" + "".join(
+        f"#   {f}\n" for f in ["tools.DEFAULT_SETTINGS"] + config.settingsSources
+    )
+    return head + yaml.safe_dump(
+        _plainSettings(config.to_dict()), sort_keys=True, allow_unicode=True
+    )
+
+
+def _plainSettings(value):
+    """Convert settings to types yaml.safe_dump knows (tuples, numpy, ...)."""
+    if isinstance(value, dict):
+        return {str(k): _plainSettings(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plainSettings(v) for v in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)
+
+
 def reportLastFiles(
     settings,
     writeFile=True,
@@ -4044,6 +4065,17 @@ For information about the commands, run
         default=None,
         help="On an acquisition computer: make the settings from the acquisition "
         "config (default ~/.visss.yaml) and show this deployment",
+    )
+
+    p = subparsers.add_parser(
+        "tools.showSettings",
+        help="Print the merged settings of a deployment and the files they come from",
+    )
+    _add_std_args(p, has_case=False, has_skip=False)
+    p.add_argument(
+        "--redundant",
+        action="store_true",
+        help="Only list keys that repeat the value of the instrument",
     )
 
     # Status

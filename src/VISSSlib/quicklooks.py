@@ -724,6 +724,26 @@ def _plotLevel2Core(
         ax.set_xlabel("")
 
 
+def _plotHorizontalVelocity(ax, dat2):
+    """
+    Mean horizontal particle velocity (x, y and horizontal speed), a proxy
+    for the horizontal wind. x and y are instrument axes (along the image
+    rows of leader and follower), not geographic directions.
+    """
+    vel = dat2.velocity_mean.sel(cameratrack="mean")
+    vx = vel.sel(dim3D="x", drop=True)
+    vy = vel.sel(dim3D="y", drop=True)
+    ax.axhline(0, color="gray", lw=0.8, zorder=0)
+    _line(ax, np.sqrt(vx**2 + vy**2), color="0.6", lw=2, label="|u$_h$|")
+    _line(ax, vx, color="C0", label="u$_x$ (leader view)")
+    _line(ax, vy, color="C1", label="u$_y$ (follower view)")
+    ax.set_ylabel("Horiz. velocity [m/s]")
+    ax.margins(y=0.2)
+    ax.legend(loc="upper right", ncol=3)
+    ax.set_title("")
+    ax.set_xlabel("")
+
+
 def _concatRotationFiles(rotFiles):
     """Concatenate metaRotation files, dropping duplicate file_starttimes."""
     # open_mfdataset does not work due to duplicate file_starttimes...
@@ -2864,7 +2884,7 @@ def createLevel2trackQuicklook(
 
         events = xr.concat((events1, events2), dim="file_starttime")
 
-        fig, axs, caxs = _stackedFigure([1.25, 1.25, 1, 1, 1], figsize=(13, 13.5))
+        fig, axs, caxs = _stackedFigure([1.25, 1.25, 1, 1, 1, 1], figsize=(13, 15.5))
         _suptitle(fig, what, ff, config)
         logoAnchor = axs[0]
 
@@ -2892,6 +2912,11 @@ def createLevel2trackQuicklook(
             vmax=3,
         )
         axs[1].set_ylabel("Dmax [mm]")
+
+        # horizontal particle velocity as a wind estimate. x and y are the
+        # instrument axes (horizontal image axis of leader and follower,
+        # respectively), not geographic directions.
+        _plotHorizontalVelocity(axs[5], dat2)
 
         handles = _shadeQualityFlags(
             axs,

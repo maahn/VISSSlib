@@ -352,6 +352,7 @@ def test_validateSyncStates():
 def test_tickStatusAfterJobs(ui):
     _schedule(ui, allow=["test_0.6"], passTimes=["03:00"], lookback=7)
     queue = ui["queues"]["scheduled"]
+    settings = ui["configs"][0]
     jobs = mock.Mock()
     jobs.active.return_value = []
 
@@ -362,7 +363,7 @@ def test_tickStatusAfterJobs(ui):
 
     old = job("0", "realtime")
     jobs.list.return_value = [old]
-    now = D(2026, 11, 30, 12, 0)  # outside the worker window
+    now = D(2026, 1, 10, 12, 0)  # outside the worker window
 
     def statusCalls(msgs):
         return [m for m in msgs if m.startswith("status")]
@@ -373,9 +374,9 @@ def test_tickStatusAfterJobs(ui):
     # finished realtime run: scanned at the next tick, once
     jobs.list.return_value = [job("1", "realtime"), old]
     msgs = scheduler.tick(ui, now=now, jobs=jobs)
-    assert statusCalls(msgs) == ["status test_0.6: scanning the last 3 days"]
+    assert statusCalls(msgs) == ["status test_0.6: scanning 20260108-20260110"]
     argv = jobs.submit.call_args[0][1]
-    assert argv[3:6] == ["status", ui["configs"][0], "3"]
+    assert argv[3:6] == ["status", settings, "20260108-20260110"]
     assert argv[6:] == ["--db", ui["statusDb"]]
     assert jobs.submit.call_args[1]["kind"] == "status"
     jobs.submit.reset_mock()
@@ -392,7 +393,7 @@ def test_tickStatusAfterJobs(ui):
     # finished pass: waits while the queue has tasks inside the window
     jobs.list.return_value[1] = job("2", "pass")
     open(os.path.join(queue, "queue", "0--a.json"), "w").write("{}")
-    inWin = D(2026, 11, 30, 20, 0)
+    inWin = D(2026, 1, 10, 20, 0)
     assert statusCalls(scheduler.tick(ui, now=inWin, jobs=jobs)) == []
     # a status scan already running: waits as well
     os.remove(os.path.join(queue, "queue", "0--a.json"))
@@ -400,5 +401,42 @@ def test_tickStatusAfterJobs(ui):
     assert statusCalls(scheduler.tick(ui, now=inWin, jobs=jobs)) == []
     jobs.active.return_value = []
     msgs = scheduler.tick(ui, now=inWin, jobs=jobs)
-    assert statusCalls(msgs) == ["status test_0.6: scanning the last 7 days"]
+    assert statusCalls(msgs) == ["status test_0.6: scanning 20260104-20260110"]
     assert statusCalls(scheduler.tick(ui, now=inWin, jobs=jobs)) == []
+
+    # a pass whose queue is not drained: scanned when the window closes
+    jobs.list.return_value.insert(0, job("4", "pass"))
+    open(os.path.join(queue, "queue", "0--a.json"), "w").write("{}")
+    assert statusCalls(scheduler.tick(ui, now=inWin, jobs=jobs)) == []
+    msgs = scheduler.tick(ui, now=D(2026, 1, 11, 8, 0), jobs=jobs)
+    assert statusCalls(msgs) == ["status test_0.6: scanning 20260104-20260110"]
+    os.remove(os.path.join(queue, "queue", "0--a.json"))
+
+    # finished reprocess job of the UI: its days, clipped to the deployment
+    rp = ["py", "-m", "VISSSlib", "reprocess", settings, "20251115-20251122"]
+    jobs.list.return_value.insert(0, job("5", "reprocess", argv=rp))
+    msgs = scheduler.tick(ui, now=now, jobs=jobs)
+    assert statusCalls(msgs) == ["status test_0.6: scanning 20251120-20251122"]
+    jobs.list.return_value.insert(0, job("6", "reprocess", argv=rp + ["--dry-run"]))
+    assert statusCalls(scheduler.tick(ui, now=now, jobs=jobs)) == []
+
+    # tasks queued by hand: scanned once the queue is drained, not when the
+    # window closes without having been open
+    def task(day):
+        cmd = (
+            f"export OMP_NUM_THREADS=1; /venv/bin/python -m VISSSlib "
+            f"matching.matchParticles {settings} /data/level1detect/"
+            f"level1detect_V1.2_x_S1242799_{day}-194000.nc --skip-existing"
+        )
+        out = f"/data/level1match_V1.2_x_S1242799_{day}-194000.nc"
+        return {"payload": [["VISSSlib.tools", "runCommandInQueue"], [[cmd, out]]]}
+
+    for i, day in enumerate(["20251212", "20251210", "20251211"]):
+        with open(os.path.join(queue, "queue", f"0--t{i}.json"), "w") as f:
+            json.dump(task(day), f)
+    assert statusCalls(scheduler.tick(ui, now=now, jobs=jobs)) == []
+    assert statusCalls(scheduler.tick(ui, now=D(2026, 1, 11, 8), jobs=jobs)) == []
+    for i in range(3):
+        os.remove(os.path.join(queue, "queue", f"0--t{i}.json"))
+    msgs = scheduler.tick(ui, now=now, jobs=jobs)
+    assert statusCalls(msgs) == ["status test_0.6: scanning 20251210-20251212"]

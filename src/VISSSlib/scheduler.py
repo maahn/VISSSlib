@@ -12,8 +12,9 @@ to
   to ``maxWorkers``), and stop them at the end of the window,
 * run the cheap steps for a deployment after the data sync copied new data
   (its state files, ``syncStates``),
-* refresh the status snapshot of a deployment after its pass or realtime job
-  ended (:func:`_statusAfterJobs`).
+* refresh the status snapshot of a deployment after its pass, realtime or
+  reprocess job ended, or after tasks queued by hand were processed
+  (:func:`_statusAfterJobs`).
 
 With ``dryRun: true`` (the default) nothing is processed, queued or started:
 the pass only reports what it would do and the tick only logs its decisions.
@@ -485,34 +486,129 @@ def _startRealtime(uiSettings, schedule, name, settingsFile, jobs):
 
 
 #: job kinds after which the status of their deployment is scanned
-STATUS_AFTER = ("pass", "realtime")
+STATUS_AFTER = ("pass", "realtime", "reprocess")
+
+#: days (YYYYMMDD) in a queued command; the S... serial numbers have 7 digits
+_DAY_RE = re.compile(r"(?<!\d)(20\d{6})(?!\d)")
+#: settings file of a queued command (python -m VISSSlib <command> <settings>)
+_SETTINGS_RE = re.compile(r"-m VISSSlib \S+ (\S+\.ya?ml)")
 
 
-def statusArgv(uiSettings, path, days):
-    """Command of a status scan of the last ``days`` days into the snapshot."""
+def statusArgv(uiSettings, path, case):
+    """Command of a status scan of ``case`` (days or YYYYMMDD[-YYYYMMDD])."""
     return [
         uiSettings["python"],
         "-m",
         "VISSSlib",
         "status",
         path,
-        str(days),
+        str(case),
         "--db",
         uiSettings["statusDb"],
     ]
 
 
+def _caseBounds(path, case):
+    """First and last day (YYYYMMDD) of a case, clipped to the deployment."""
+    from . import status
+
+    days = status.days(path, case)
+    if not days:
+        return None
+    first, last = min(days), max(days)
+    try:
+        allDays = status.days(path, 0)
+    except Exception:  # noqa: BLE001 - keep the unclipped range
+        allDays = []
+    if allDays:
+        first, last = max(first, allDays[0]), min(last, allDays[-1])
+    if first > last:
+        return None
+    return first, last
+
+
+def _addPending(pending, name, bounds, queues=(), windowOk=False):
+    """Merge a range of days into the pending scan of a deployment."""
+    if bounds is None:
+        return
+    p = pending.get(name)
+    if p is None:
+        pending[name] = {
+            "start": bounds[0],
+            "end": bounds[1],
+            "queues": sorted(set(queues)),
+            "windowOk": windowOk,
+            "sawWindow": False,
+        }
+        return
+    p["start"] = min(p["start"], bounds[0])
+    p["end"] = max(p["end"], bounds[1])
+    p["queues"] = sorted(set(p["queues"]) | set(queues))
+    p["windowOk"] = p["windowOk"] and windowOk
+
+
+def _queuedDays(uiSettings, state, pending):
+    """
+    Days of the tasks waiting in the task queues, e.g. after a submit by hand.
+
+    Only task files newer than the last look are read. Their deployment is
+    found by the settings file of the command. The days are scanned once that
+    queue is drained.
+    """
+    from .ui.settings import findConfigs
+
+    byPath = {}
+    for name, path in findConfigs(uiSettings).items():
+        byPath[os.path.realpath(path)] = name
+    looked = state.setdefault("queueLooked", {})
+    for qname, queue in uiSettings["queues"].items():
+        last = looked.get(queue, 0)
+        now = datetime.datetime.now().timestamp()
+        found = {}
+        for f in glob.glob(os.path.join(queue, "queue", "*.json")):
+            try:
+                if os.path.getmtime(f) < last - 60:
+                    continue
+                with open(f) as fh:
+                    task = json.load(fh)
+                cmd = task["payload"][1][0][0]
+            except (OSError, ValueError, KeyError, IndexError, TypeError):
+                continue
+            m = _SETTINGS_RE.search(cmd)
+            if not m:
+                continue
+            name = byPath.get(os.path.realpath(m.group(1)))
+            days = _DAY_RE.findall(cmd.split(m.group(1), 1)[1])
+            if name is None or not days:
+                continue
+            lo, hi = found.get(name, (min(days), max(days)))
+            found[name] = (min(lo, min(days)), max(hi, max(days)))
+        looked[queue] = now
+        for name, bounds in found.items():
+            _addPending(
+                pending, name, bounds, queues=[queue], windowOk=qname == "scheduled"
+            )
+
+
 def _statusAfterJobs(uiSettings, schedule, state, deployments, jobs, queue, now):
     """
-    Scan the status of a deployment after its pass or realtime job ended.
+    Scan the status of a deployment after its data changed.
 
-    A finished realtime job is scanned at the next tick (it processes
-    directly). A pass only fills the ``scheduled`` queue, so its scan waits
-    until the queue is drained (no tasks, none in progress) or the worker
-    window is closed (nothing changes until the next night). The days are
-    the job's: ``lookback`` for a pass, ``realtimeDays`` for realtime. Dry
-    run passes change nothing and are not followed by a scan. Scans are read
-    only, so they also run when the schedule is in dry run.
+    A scan is queued for the days of
+
+    * a finished realtime job (scanned at the next tick; it processes
+      directly), ``realtimeDays``,
+    * a finished reprocess job of the UI (it drains its queue itself), its
+      days,
+    * a finished pass, ``lookback``, once the ``scheduled`` queue is drained,
+    * tasks waiting in a task queue (e.g. ``products.submitAll`` by hand),
+      once that queue is drained.
+
+    A scan waiting for the ``scheduled`` queue only also starts when the
+    worker window closes after it was open (nothing changes until the next
+    night). Ranges of one deployment are merged. Dry run jobs change nothing
+    and are not followed by a scan. Scans are read only, so they also run
+    when the schedule is in dry run.
 
     The ids of finished jobs already handled are kept in ``state`` (only the
     recent ones); pending scans in ``state["statusPending"]``.
@@ -524,45 +620,80 @@ def _statusAfterJobs(uiSettings, schedule, state, deployments, jobs, queue, now)
     """
     from . import reprocess
     from .ui.jobs import FINAL
+    from .ui.settings import findConfigs
 
     finished = [
         j
         for j in jobs.list(200)
         if j.get("kind") in STATUS_AFTER and j.get("state") in FINAL
     ]
-    seen = state.get("statusSeen")
-    state["statusSeen"] = [j["id"] for j in finished]
-    if seen is None:
-        # first tick with this step: no scans for jobs that ended long ago
-        return []
+    # key renamed when reprocess jobs were added: no scans for old ones
+    state.pop("statusSeen", None)
+    seen = state.get("statusSeenJobs")
+    state["statusSeenJobs"] = [j["id"] for j in finished]
     pending = state.setdefault("statusPending", {})
-    seen = set(seen)
-    for j in finished:
-        name = j.get("deployment")
-        if j["id"] in seen or name not in deployments or "--dry-run" in j["argv"]:
-            continue
-        isPass = j["kind"] == "pass"
-        days = lookbackOf(schedule, name) if isPass else schedule["realtimeDays"]
-        p = pending.setdefault(name, {"days": 0, "afterQueue": False})
-        p["days"] = max(p["days"], int(days))
-        p["afterQueue"] = p["afterQueue"] or isPass
-
+    for name in list(pending):
+        if "start" not in pending[name]:
+            del pending[name]  # older format
+    allPaths = None
     msgs = []
-    ready = None
+    if seen is not None:
+        seen = set(seen)
+        for j in finished:
+            name = j.get("deployment")
+            if j["id"] in seen or "--dry-run" in j["argv"]:
+                continue
+            kind = j["kind"]
+            if kind == "reprocess":
+                if allPaths is None:
+                    allPaths = findConfigs(uiSettings)
+                if name not in allPaths or len(j["argv"]) < 6:
+                    continue
+                path, case = allPaths[name], j["argv"][5]
+            elif name in deployments:
+                path = deployments[name]
+                n = (
+                    lookbackOf(schedule, name)
+                    if kind == "pass"
+                    else schedule["realtimeDays"]
+                )
+                first = now.date() - datetime.timedelta(days=max(int(n), 1) - 1)
+                case = f"{first:%Y%m%d}-{now.date():%Y%m%d}"
+            else:
+                continue
+            try:
+                bounds = _caseBounds(path, case)
+            except Exception as e:  # noqa: BLE001 - a bad case skips the scan
+                msgs.append(f"status {name}: cannot read days of {case}: {e}")
+                continue
+            if kind == "pass":
+                _addPending(pending, name, bounds, queues=[queue], windowOk=True)
+            else:
+                _addPending(pending, name, bounds)
+    _queuedDays(uiSettings, state, pending)
+
+    window = inWindow(schedule, now)
+    drained = {}
     for name in list(pending):
         p = pending[name]
-        if name not in deployments:
+        if allPaths is None:
+            allPaths = findConfigs(uiSettings)
+        if name not in allPaths:
             del pending[name]
             continue
-        if p["afterQueue"]:
-            if ready is None:
-                drained = (
-                    reprocess.queueDepth(queue) == 0
-                    and reprocess.processingCount(queue) == 0
+        if window:
+            p["sawWindow"] = True
+        for q in p["queues"]:
+            if q not in drained:
+                drained[q] = (
+                    reprocess.queueDepth(q) == 0 and reprocess.processingCount(q) == 0
                 )
-                ready = drained or not inWindow(schedule, now)
-            if not ready:
-                continue
+        ready = all(drained[q] for q in p["queues"])
+        ready = ready or (
+            p["windowOk"] and p["sawWindow"] and not window and p["queues"] == [queue]
+        )
+        if not ready:
+            continue
         busy = [
             j
             for j in jobs.active(deployment=name)
@@ -570,15 +701,16 @@ def _statusAfterJobs(uiSettings, schedule, state, deployments, jobs, queue, now)
         ]
         if busy:
             continue  # after the running job / scan
+        case = p["start"] if p["start"] == p["end"] else f"{p['start']}-{p['end']}"
         jobs.submit(
-            f"status {name} {p['days']}",
-            statusArgv(uiSettings, deployments[name], p["days"]),
+            f"status {name} {case}",
+            statusArgv(uiSettings, allPaths[name], case),
             deployment=name,
             kind="status",
             executor="local",  # status scans only read files
         )
         del pending[name]
-        msgs.append(f"status {name}: scanning the last {p['days']} days")
+        msgs.append(f"status {name}: scanning {case}")
     return msgs
 
 
@@ -658,7 +790,7 @@ def tick(uiSettings, now=None, jobs=None):
         _startRealtime(uiSettings, schedule, name, deployments[name], jobs)
         msgs.append(f"sync {name} {finished}: started realtime steps")
 
-    # 3. status snapshot after finished passes and realtime runs
+    # 3. status snapshot after finished jobs and drained queues
     msgs += _statusAfterJobs(uiSettings, schedule, state, deployments, jobs, queue, now)
 
     # 4. workers of the scheduled queue

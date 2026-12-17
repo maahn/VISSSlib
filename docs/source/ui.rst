@@ -171,11 +171,19 @@ changing it never rewrites the crontab. Each tick:
   While a realtime job of the deployment still runs, the run is picked up at
   a later tick. This replaces a cron line running ``processRealtime``
   (e.g. ``visss_wrapper_drops.sh``) for that deployment;
-* refreshes the **status snapshot** of a deployment after its pass or
-  realtime job ended, for the days that job handled (``lookback`` or
-  ``realtimeDays``). After a realtime job the scan starts at the next tick;
-  after a pass (which only fills the queue) once the ``scheduled`` queue is
-  drained or the window is closed. Dry run passes are not followed by a scan.
+* refreshes the **status snapshot** of a deployment when its data changed:
+
+  - after a realtime job (at the next tick, ``realtimeDays``),
+  - after a reprocess job started in the UI (the days of that job),
+  - after a pass (``lookback``) once the ``scheduled`` queue is drained, or
+    when the worker window closes with tasks left,
+  - after tasks queued by hand (e.g. ``products.submitAll`` into one of the
+    UI's queues), once that queue is drained. The deployment and the days
+    are read from the queued commands.
+
+  Ranges of one deployment are merged into one scan; dry runs are not
+  followed by a scan. Processing outside the jobs and queues (e.g. a script
+  run by hand) is not noticed: use *Refresh all* afterwards.
 
 ``dryRun: true`` (the default) only logs these decisions and makes the pass
 report what it would do; nothing is processed, queued or started. All

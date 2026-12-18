@@ -36,14 +36,6 @@ INSTRUMENTS_DIR = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "instruments"
 )
 
-#: data fixes that used to be implemented as tests of the site name in the
-#: code. They are added to the settings of these sites so that existing
-#: deployment files keep working; list them in the deployment file instead.
-LEGACY_SITE_DATAFIXES: dict[str, list[str]] = {
-    "mosaic": ["captureTimeUnreliable", "noStatusFiles"],
-    "lim": ["asciiFormat03Early"],
-}
-
 #: old names of settings and their new names
 LEGACY_KEYS = {
     "mosaicFrameMappingExclude": "frameMappingExclude",
@@ -340,9 +332,6 @@ def mergeLayers(
             if fix not in fixes:
                 fixes.append(fix)
         config.update({k: v for k, v in layer.items() if k != DATAFIXES})
-    for fix in LEGACY_SITE_DATAFIXES.get(str(config.get(("site",))), []):
-        if fix not in fixes:
-            fixes.append(fix)
     config[DATAFIXES] = fixes
 
     deploymentKeys = set(deployment)

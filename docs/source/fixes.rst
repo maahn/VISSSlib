@@ -38,9 +38,8 @@ fix names are actually referenced anywhere outside this file:
   ``noStatusFiles`` (no level0 status files: software start times from the
   log files, no transfer-pending check in the quicklooks, MOSAiC) and
   ``asciiFormat03Early`` (intermediate ascii format 0.3 of the metadata before
-  July 2021, LIM). They used to be tests of ``config.site``; until the
-  deployment files list them, :data:`VISSSlib.layers.LEGACY_SITE_DATAFIXES`
-  adds them for the sites ``mosaic`` and ``lim``.
+  July 2021, LIM). They used to be tests of ``config.site``; the deployment
+  files of MOSAiC and LIM list them explicitly.
 - **Live, unconditional**: :func:`VISSSlib.fixes.delayedClockReset` is
   called directly from :mod:`VISSSlib.metadata` without a ``dataFixes``
   check — it always runs.

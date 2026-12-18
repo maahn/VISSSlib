@@ -188,22 +188,6 @@ def test_legacyNames(tmp_path):
     assert "mosaicFrameMapping" not in config.dataFixes
 
 
-def test_legacySiteDataFixes(tmp_path):
-    config = tools.readSettings(
-        _write(
-            tmp_path,
-            visssGen="visss",
-            leader="leader_A",
-            follower="follower_B",
-            start="2020-01-01",
-            end="2020-02-01",
-            site="mosaic",
-        )
-    )
-    assert "captureTimeUnreliable" in config.dataFixes
-    assert "noStatusFiles" in config.dataFixes
-
-
 def test_redundantKeys(tmp_path):
     fname = _write(
         tmp_path,
